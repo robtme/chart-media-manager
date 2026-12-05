@@ -3,25 +3,29 @@ package model
 import "testing"
 
 func TestNormalizeMetadata(t *testing.T) {
-	tests := map[string]string{
-		"The Beatles":               "beatles",
-		"Motörhead":                 "motorhead",
-		"<color=#f00>Red</color> X": "redx",
-		"AC/DC":                     "acdc",
-		"うっせぇわ":                     "うっせぇわ",
-		"踊":                         "踊",
-		"Song #1, Live!":            "song1live",
-		"A\u00f1o":                  "ano", // NFC.
-		"An\u0303o":                 "ano", // NFD.
-		"\u00c7a va":                "cava",
-		"\u30ac":                    "\u30ac",
-		"\u0439":                    "\u0439",
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "leading article", in: "The Beatles", want: "beatles"},
+		{name: "diacritic", in: "Motörhead", want: "motorhead"},
+		{name: "color tags", in: "<color=#f00>Red</color> X", want: "redx"},
+		{name: "slash", in: "AC/DC", want: "acdc"},
+		{name: "hiragana", in: "うっせぇわ", want: "うっせぇわ"},
+		{name: "kanji", in: "踊", want: "踊"},
+		{name: "punctuation", in: "Song #1, Live!", want: "song1live"},
+		{name: "NFC", in: "A\u00f1o", want: "ano"},
+		{name: "NFD", in: "An\u0303o", want: "ano"},
+		{name: "cedilla", in: "\u00c7a va", want: "cava"},
+		{name: "katakana mark", in: "\u30ac", want: "\u30ac"},
+		{name: "cyrillic mark", in: "\u0439", want: "\u0439"},
 	}
 
-	for in, want := range tests {
-		t.Run(in, func(t *testing.T) {
-			if got := NormalizeMetadata(in); got != want {
-				t.Errorf("NormalizeMetadata(%q) = %q, want %q", in, got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NormalizeMetadata(tt.in); got != tt.want {
+				t.Errorf("NormalizeMetadata(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
 	}

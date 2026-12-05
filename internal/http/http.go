@@ -36,15 +36,15 @@ const (
 	libraryIDContextKey contextKey = "libraryID"
 )
 
-// Server is the sharing and admin HTTP server.
+// Server is the sharing and admin HTTP server. A non-empty address limits share tokens to libraries
+// shared on it (see RestrictTo).
 type Server struct {
 	logger     zerolog.Logger
 	logic      domain.Logic
 	router     huma.API
 	server     *http.Server
 	adminToken string
-	// address, when set, limits share tokens to libraries shared on it (see RestrictTo).
-	address string
+	address    string
 }
 
 type contextKey string
@@ -67,7 +67,7 @@ func New(logger zerolog.Logger, lg domain.Logic, adminToken string) *Server {
 	humachi.MultipartMaxMemory = 0 //nolint:reassign // The only knob humachi offers.
 
 	mux := chi.NewMux()
-	mux.Use(middleware.Recoverer, limitRequestBody, s.handleResponseCompression)
+	mux.Use(middleware.Recoverer, limitRequestBody, handleResponseCompression)
 
 	s.router = humachi.New(mux, newHuma(lg.GetVersion()))
 	s.router.UseMiddleware(s.authorize)

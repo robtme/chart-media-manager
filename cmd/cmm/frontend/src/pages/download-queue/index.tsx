@@ -19,12 +19,21 @@ import * as model from '@wails/pkg/model/models'
 const statusVariants: Partial<Record<model.DownloadStatus, ComponentProps<typeof Badge>['variant']>> = {
     [model.DownloadStatus.DownloadStatusCleanedUp]: 'purple',
     [model.DownloadStatus.DownloadStatusCompleted]: 'green',
+    [model.DownloadStatus.DownloadStatusConverting]: 'sky',
     [model.DownloadStatus.DownloadStatusFailed]: 'red',
     [model.DownloadStatus.DownloadStatusInProgress]: 'sky',
     [model.DownloadStatus.DownloadStatusManual]: 'amber',
 }
 
 const columns = ['Song', 'Status', 'Action']
+
+// formatSize renders a download's size in decimal units, as file hosts and browsers show them.
+const formatSize = (bytes: number) =>
+    bytes >= 999.5e6
+        ? `${(bytes / 1e9).toFixed(1)} GB`
+        : bytes >= 999.5e3
+          ? `${Math.round(bytes / 1e6)} MB`
+          : `${Math.max(1, Math.round(bytes / 1e3))} KB`
 
 const DownloadQueue: FC = () => {
     const run = useRun()
@@ -133,6 +142,7 @@ const DownloadQueue: FC = () => {
                                                             {job.result.downloadFormat && (
                                                                 <span>Format: {job.result.downloadFormat}</span>
                                                             )}
+                                                            {job.size > 0 && <span>{formatSize(job.size)}</span>}
                                                         </div>
                                                     </div>
                                                 </div>

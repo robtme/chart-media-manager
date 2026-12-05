@@ -16,11 +16,17 @@ export const OnyxBanner: FC = () => {
     if (status.installing && !status.path) {
         return (
             <p
-                className="mb-4 rounded-lg bg-sky-50 p-3 text-sm text-sky-800 dark:bg-sky-900/30 dark:text-sky-300"
+                className="mb-4 flex items-center gap-2 rounded-lg bg-sky-50 p-3 text-sm text-sky-800 ring-1 ring-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:ring-sky-800"
                 role="status"
             >
-                Installing <ExternalLink href="https://github.com/mtolly/onyx">Onyx</ExternalLink> by Melody Tolly,
-                which converts Rock Band songs...
+                <ArrowPathIcon
+                    aria-hidden="true"
+                    className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none"
+                />
+                <span>
+                    Installing <ExternalLink href="https://github.com/mtolly/onyx">Onyx</ExternalLink> by Melody Tolly,
+                    which converts Rock Band songs...
+                </span>
             </p>
         )
     }

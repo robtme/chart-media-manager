@@ -118,7 +118,7 @@ func DefaultSettings() Settings {
 		},
 		IdenticalNotesIgnored: []string{},
 		// Also applies to installs that never saved minBitrates. An entry of 0 turns the gate off for that codec.
-		MinBitrates:     map[string]int{"mp3": 128, "opus": 96, "vorbis": 128},
+		MinBitrates:     map[string]int{"mp3": 128, "opus": 70, "vorbis": 128},
 		MinRequirements: []InstrumentRequirement{},
 		// Songs stay in the download folder, by artist then album; organizing skips an empty album, so a
 		// single lands in its artist's folder.

@@ -79,16 +79,22 @@ func TestUnmarshalJSON(t *testing.T) {
 }
 
 func TestCleanURL(t *testing.T) {
-	tests := map[string]string{
-		"/download/file/123":                          "https://rhythmverse.co/download/file/123",
-		"https://a.example/x" + "https://a.example/x": "https://a.example/x",
-		"https://example.com/a.zip":                   "https://example.com/a.zip",
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty", in: "", want: ""},
+		{name: "path made absolute", in: "/download/file/123", want: "https://rhythmverse.co/download/file/123"},
+		{name: "absolute", in: "https://example.com/a.zip", want: "https://example.com/a.zip"},
+		{name: "own host", in: "https://rhythmverse.co/a.rb", want: "https://rhythmverse.co/a.rb"},
+		{name: "repeated", in: "https://a.example/x" + "https://a.example/x", want: "https://a.example/x"},
 	}
 
-	for in, want := range tests {
-		t.Run(in, func(t *testing.T) {
-			if got := CleanURL(in); got != want {
-				t.Errorf("CleanURL(%q) = %q, want %q", in, got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := CleanURL(tt.in); got != tt.want {
+				t.Errorf("CleanURL(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
 	}
@@ -97,41 +103,28 @@ func TestCleanURL(t *testing.T) {
 func TestFirstURL(t *testing.T) {
 	const folder = "https://drive.google.com/drive/folders/1pjRsE1pNDOdjSQ9DWY5reFv4bysegK_e"
 
-	tests := map[string]string{
-		folder + folder + folder: folder,
-		"  " + folder + " ":      folder,
-		folder:                   folder,
-		folder + " " + folder:    folder,
-		folder + "\n" + folder:   folder,
-		"https://a.example/x" + "https://a.example/x": "https://a.example/x",
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty", in: "", want: ""},
+		{name: "single", in: folder, want: folder},
+		{name: "relative path", in: "/download/file/123", want: "/download/file/123"},
+		{name: "padded", in: "  " + folder + " ", want: folder},
+		{name: "repeated back to back", in: folder + folder + folder, want: folder},
+		{name: "repeated short", in: "https://a.example/x" + "https://a.example/x", want: "https://a.example/x"},
+		{name: "repeated with space", in: folder + " " + folder, want: folder},
+		{name: "repeated with newline", in: folder + "\n" + folder, want: folder},
 		// A URL inside a URL is legitimate, not a repeat.
-		"https://web.archive.org/web/2021/https://host/file.zip": "https://web.archive.org/web/2021/https://host/file.zip",
-		"https://l.example/out?u=https://drive.google.com/x":     "https://l.example/out?u=https://drive.google.com/x",
-		"/download/file/123": "/download/file/123",
-		"":                   "",
+		{name: "archive link", in: "https://web.archive.org/web/2021/https://host/file.zip", want: "https://web.archive.org/web/2021/https://host/file.zip"},
+		{name: "redirect link", in: "https://l.example/out?u=https://drive.google.com/x", want: "https://l.example/out?u=https://drive.google.com/x"},
 	}
 
-	for in, want := range tests {
-		t.Run(in, func(t *testing.T) {
-			if got := firstURL(in); got != want {
-				t.Errorf("firstURL(%q) = %q, want %q", in, got, want)
-			}
-		})
-	}
-}
-
-func TestAbsoluteURL(t *testing.T) {
-	tests := map[string]string{
-		"/download/file/123":          "https://rhythmverse.co/download/file/123",
-		"https://example.com/a.zip":   "https://example.com/a.zip",
-		"https://rhythmverse.co/a.rb": "https://rhythmverse.co/a.rb",
-		"":                            "",
-	}
-
-	for in, want := range tests {
-		t.Run(in, func(t *testing.T) {
-			if got := absoluteURL(in); got != want {
-				t.Errorf("absoluteURL(%q) = %q, want %q", in, got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := firstURL(tt.in); got != tt.want {
+				t.Errorf("firstURL(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
 	}

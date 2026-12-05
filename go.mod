@@ -6,6 +6,7 @@ go 1.27.4
 ignore ./cmd/cmm/frontend/node_modules
 
 require (
+	github.com/Code-Hex/go-generics-cache v1.5.1
 	github.com/bodgit/sevenzip v1.6.5
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/fxamacker/cbor/v2 v2.10.0
@@ -48,6 +49,7 @@ require (
 	github.com/stangelandcl/ppmd v0.1.1 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	go4.org v0.0.0-20261028031214-ed6929a230fe // indirect
+	golang.org/x/exp v0.0.0-20261204235906-32bfc6760be1 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect

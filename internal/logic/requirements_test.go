@@ -75,21 +75,25 @@ func TestMeetsRequirements(t *testing.T) {
 }
 
 func TestPrettyInstrumentName(t *testing.T) {
-	tests := map[string]string{
-		"Single":       "Guitar",
-		"guitar":       "Guitar",
-		"doubleguitar": "Co-op Guitar",
-		"guitarghl":    "GHL Guitar",
-		"GHLGuitar":    "GHL Guitar",
-		"DoubleBass":   "Bass",
-		"Keyboard":     "Keys",
-		"Mystery":      "Mystery",
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "single", input: "Single", want: "Guitar"},
+		{name: "guitar", input: "guitar", want: "Guitar"},
+		{name: "co-op guitar", input: "doubleguitar", want: "Co-op Guitar"},
+		{name: "ghl guitar lower", input: "guitarghl", want: "GHL Guitar"},
+		{name: "ghl guitar upper", input: "GHLGuitar", want: "GHL Guitar"},
+		{name: "double bass", input: "DoubleBass", want: "Bass"},
+		{name: "keyboard", input: "Keyboard", want: "Keys"},
+		{name: "unknown", input: "Mystery", want: "Mystery"},
 	}
 
-	for name, want := range tests {
-		t.Run(name, func(t *testing.T) {
-			if got := prettyInstrumentName(name); got != want {
-				t.Errorf("prettyInstrumentName(%q) = %q, want %q", name, got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := prettyInstrumentName(tt.input); got != tt.want {
+				t.Errorf("prettyInstrumentName(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}

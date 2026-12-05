@@ -9,6 +9,8 @@ type AppState = {
     // iconNames maps song.ini icon codes to their game, empty until loaded.
     iconNames: Record<string, string>
     libraries: model.Library[]
+    // librariesLoaded tells "no libraries yet" apart from "still loading them".
+    librariesLoaded: boolean
     // onyxStatus is the automatic Onyx install's state, null until first loaded.
     onyxStatus: model.OnyxStatus | null
     refreshLibraries: () => Promise<void>

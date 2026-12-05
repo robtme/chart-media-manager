@@ -511,11 +511,6 @@ func (s *Service) processINIFile(iniPath string) *model.Song {
 
 	audioCodec, audioBitrate := s.probeSongBitrate(parentDir)
 
-	var hash string
-	if notesPath != "" {
-		hash = chartHash(notesPath)
-	}
-
 	return &model.Song{
 		Directory:          parentDir,
 		Artist:             artist,
@@ -530,7 +525,7 @@ func (s *Service) processINIFile(iniPath string) *model.Song {
 		HasValidDifficulty: hasValidDifficulty,
 		AudioCodec:         audioCodec,
 		AudioBitrate:       audioBitrate,
-		ChartHash:          hash,
+		ChartHash:          chartHash(notesPath),
 		IdenticalNotes:     identicalNotes,
 		Generated:          generated,
 		DownloadHash:       iniValue(section, downloadHashKey),

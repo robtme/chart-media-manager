@@ -15,7 +15,7 @@ import (
 	"github.com/robtme/chart-media-manager/pkg/httpclient"
 )
 
-// Album represents a RhythmVerse album.
+// Album is one result of an album search.
 type Album struct {
 	AlbumArt string      `json:"album_art"`
 	Artist   AlbumArtist `json:"artist"`
@@ -23,33 +23,33 @@ type Album struct {
 	Title    string      `json:"title"`
 }
 
-// AlbumArtist represents the artist of a RhythmVerse album.
+// AlbumArtist is the artist of an Album.
 type AlbumArtist struct {
 	Name string `json:"name"`
 }
 
-// AlbumData represents the data part of a RhythmVerse album search response.
+// AlbumData is the payload of an AlbumResponse.
 type AlbumData struct {
 	Albums []Album `json:"albums"`
 }
 
-// AlbumResponse represents a RhythmVerse album search response.
+// AlbumResponse is the reply to an album search.
 type AlbumResponse struct {
 	Data AlbumData `json:"data"`
 }
 
-// Author represents the charter of a RhythmVerse song file.
+// Author is the charter of a song file.
 type Author struct {
 	Name string `json:"name"`
 }
 
-// SearchData represents the data part of a RhythmVerse search response.
+// SearchData is the payload of a SearchResponse.
 type SearchData struct {
 	Records SearchRecords `json:"records"`
 	Songs   []Song        `json:"songs"`
 }
 
-// UnmarshalJSON unmarshals the data part of a RhythmVerse search response.
+// UnmarshalJSON accepts "songs": false as an empty list.
 func (d *SearchData) UnmarshalJSON(data []byte) error {
 	type Alias SearchData
 
@@ -77,8 +77,7 @@ func (d *SearchData) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	var b bool
-	if err := json.Unmarshal(aux.Songs, &b); err == nil {
+	if err := json.Unmarshal(aux.Songs, new(bool)); err == nil {
 		d.Songs = []Song{}
 
 		return nil
@@ -87,14 +86,14 @@ func (d *SearchData) UnmarshalJSON(data []byte) error {
 	return fmt.Errorf("unmarshal songs: could not unmarshal as array or boolean: %s", string(aux.Songs))
 }
 
-// SearchRecords represents the record stats of a RhythmVerse search response.
+// SearchRecords is the result count of a search.
 type SearchRecords struct {
 	TotalFiltered int `json:"total_filtered"`
 }
 
-// SearchRequest represents a RhythmVerse search request.
+// SearchRequest is a song search; Album is an album slug.
 type SearchRequest struct {
-	Album      string `json:"album"` // Album is a RhythmVerse album slug.
+	Album      string `json:"album"`
 	Artist     string `json:"artist"`
 	Author     string `json:"author"`
 	Instrument string `json:"instrument"`
@@ -103,26 +102,26 @@ type SearchRequest struct {
 	Text       string `json:"text"`
 }
 
-// SearchResponse represents a RhythmVerse search response.
+// SearchResponse is the reply to a song search.
 type SearchResponse struct {
 	Data SearchData `json:"data"`
 }
 
-// Song represents a RhythmVerse song and its file.
+// Song is a song and its file.
 type Song struct {
 	Data SongData `json:"data"`
 	File SongFile `json:"file"`
 }
 
-// SongData represents the data of a RhythmVerse song.
+// SongData is a song's metadata. AlbumArt is a path on rhythmverse.co, RecordUpdated is unix seconds and
+// SongLength is seconds.
 type SongData struct {
-	Album    string `json:"album"`
-	AlbumArt string `json:"album_art"` // AlbumArt is a path on rhythmverse.co.
-	Artist   string `json:"artist"`
-	// RecordUpdated is when the song was last updated, in unix seconds.
+	Album         string `json:"album"`
+	AlbumArt      string `json:"album_art"`
+	Artist        string `json:"artist"`
 	RecordUpdated int64  `json:"record_updated"`
 	SongID        int    `json:"song_id"`
-	SongLength    int    `json:"song_length"` // SongLength is in seconds.
+	SongLength    int    `json:"song_length"`
 	Title         string `json:"title"`
 }
 
@@ -135,7 +134,7 @@ func (d *SongData) AlbumArtURL() string {
 	return "https://rhythmverse.co" + d.AlbumArt
 }
 
-// SongFile represents the file data of a RhythmVerse song.
+// SongFile is the downloadable file of a Song.
 type SongFile struct {
 	Author       Author         `json:"author"`
 	Difficulties map[string]any `json:"difficulties"`

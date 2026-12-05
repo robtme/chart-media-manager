@@ -12,6 +12,7 @@ import (
 	"testing"
 	"uuid"
 
+	cache "github.com/Code-Hex/go-generics-cache"
 	"github.com/robtme/chart-media-manager/internal/domain"
 	"github.com/robtme/chart-media-manager/pkg/chorus"
 	"github.com/robtme/chart-media-manager/pkg/model"
@@ -241,7 +242,7 @@ func TestChorusRequest(t *testing.T) {
 
 // A repeated search must be served from the cache, but a failed one must be asked again.
 func TestSearchCached(t *testing.T) {
-	s := &Service{searchCache: make(map[string]cachedResponse)}
+	s := &Service{searchCache: cache.New[string, any]()}
 	calls := 0
 	fetch := func() (int, error) {
 		calls++

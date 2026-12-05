@@ -23,14 +23,14 @@ const (
 
 // latestCharts is a cached first page of the newest charts, before duplicate flagging. It's kept on disk
 // so a restart shows charts straight away. Fingerprint identifies the settings it was fetched under,
-// since requirements and rankings shape the results.
+// since requirements and rankings shape the results. Unavailable is set only on an uncached page; see
+// fetchLatest.
 type latestCharts struct {
 	FetchedAt   time.Time            `json:"fetchedAt"`
 	Fingerprint string               `json:"fingerprint"`
 	Pages       int                  `json:"pages"`
 	Results     []model.SearchResult `json:"results"`
-	// Unavailable is set only on an uncached page; see fetchLatest.
-	Unavailable []string `json:"-"`
+	Unavailable []string             `json:"-"`
 }
 
 // LatestCharts lists the newest charts from every source, as an empty search would. The first page is
@@ -53,7 +53,7 @@ func (s *Service) LatestCharts(ctx context.Context, scope model.SearchScope, ref
 
 	// A refresh asks for what the sources have now, not what was searched minutes ago.
 	if refresh {
-		s.clearSearchCache()
+		clearCache(s.searchCache)
 	}
 
 	fingerprint := latestFingerprint(settings)
@@ -92,15 +92,10 @@ func (s *Service) LatestCharts(ctx context.Context, scope model.SearchScope, ref
 
 // cachedLatest returns the cached first page, reading it from disk the first time.
 func (s *Service) cachedLatest() *latestCharts {
-	s.latestMu.Lock()
-	defer s.latestMu.Unlock()
+	// A fetch that finished first is newer than the disk copy, so the load doesn't replace it.
+	s.latestLoad.Do(func() { s.latest.CompareAndSwap(nil, readLatestCache(s.latestPath)) })
 
-	if s.latest == nil && !s.latestLoaded {
-		s.latestLoaded = true
-		s.latest = readLatestCache(s.latestPath)
-	}
-
-	return s.latest
+	return s.latest.Load()
 }
 
 // fetchLatest fetches the first page of the newest charts and caches it in memory and on disk. Fetches
@@ -128,9 +123,7 @@ func (s *Service) fetchLatest(ctx context.Context, settings *model.Settings, fin
 		return fetched, nil
 	}
 
-	s.latestMu.Lock()
-	s.latest = fetched
-	s.latestMu.Unlock()
+	s.latest.Store(fetched)
 
 	if err := writeLatestCache(s.latestPath, fetched); err != nil {
 		s.logger.Debug().Err(err).Msg("Failed to save latest charts cache")
@@ -140,15 +133,15 @@ func (s *Service) fetchLatest(ctx context.Context, settings *model.Settings, fin
 }
 
 // latestFingerprint identifies the settings that shape search results: requirements filter what the
-// sources return and decide matches, and rankings set each result's priority.
+// sources return and decide matches, and rankings set each result's priority. Chorus results carry their
+// identical-notes block, judged against the ignored instruments.
 func latestFingerprint(settings *model.Settings) string {
 	// Marshalling these types can't fail; maps marshal with sorted keys, so equal settings match.
 	data, _ := json.Marshal(struct {
-		Charters     map[string]int                `json:"charters"`
-		Icons        map[string]int                `json:"icons"`
-		Requirements []model.InstrumentRequirement `json:"requirements"`
-		// Chorus results carry their identical-notes block, judged against the ignored instruments.
-		IdenticalNotesIgnored []string `json:"identicalNotesIgnored"`
+		Charters              map[string]int                `json:"charters"`
+		Icons                 map[string]int                `json:"icons"`
+		Requirements          []model.InstrumentRequirement `json:"requirements"`
+		IdenticalNotesIgnored []string                      `json:"identicalNotesIgnored"`
 	}{settings.CharterRankings, settings.IconRankings, settings.MinRequirements, settings.IdenticalNotesIgnored})
 
 	return string(data)

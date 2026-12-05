@@ -183,7 +183,7 @@ export const ResultCard: FC<ResultCardProps> = ({ disabled, onDownload, onSearch
 
                 <span
                     aria-hidden="true"
-                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-xs font-medium text-gray-600 dark:border-gray-600 dark:text-gray-300 ${clickable ? 'group-hover:border-sky-300 group-hover:bg-sky-50 group-hover:text-sky-700 dark:group-hover:border-sky-700 dark:group-hover:bg-sky-900/40 dark:group-hover:text-sky-300' : ''}`}
+                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-xs font-medium dark:border-gray-600 ${clickable ? 'text-gray-600 group-hover:border-sky-300 group-hover:bg-sky-50 group-hover:text-sky-700 dark:text-gray-300 dark:group-hover:border-sky-700 dark:group-hover:bg-sky-900/40 dark:group-hover:text-sky-300' : queued ? 'text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-gray-500'}`}
                 >
                     {queued ? <QueueListIcon className="h-4 w-4" /> : <CloudArrowDownIcon className="h-4 w-4" />}
                     {queued ? 'Sent to Queue' : 'Download'}

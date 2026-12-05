@@ -52,9 +52,6 @@ const (
 	// maxRARDictionarySize bounds the memory a RAR's declared dictionary may claim; the default is 4 GiB,
 	// which a tiny crafted archive can demand.
 	maxRARDictionarySize = 256 << 20 // 256 MiB.
-
-	// maxSNGSize bounds how much of an sng package is held in memory to decode it.
-	maxSNGSize = 512 << 20 // 512 MiB.
 )
 
 // The format names detectFormat reports.
@@ -212,7 +209,7 @@ func (x *extractor) extract(r io.ReaderAt, size int64, depth int) error {
 
 	switch format := detectFormat(head); format {
 	case formatSNG:
-		return x.extractSNG(io.NewSectionReader(r, 0, size))
+		return x.extractSNG(r, size)
 	case formatZIP:
 		return x.extractZIP(r, size)
 	case formatRAR:
@@ -330,27 +327,16 @@ func (x *extractor) extractRAR(r io.Reader) error {
 	}
 }
 
-// extractSNG decodes in memory, so it reads no more than the remaining budget or maxSNGSize; decoding
-// can't outgrow that.
-func (x *extractor) extractSNG(r io.Reader) error {
-	limit := min(x.budget, maxSNGSize)
-
-	data, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if err != nil {
-		return fmt.Errorf("read sng: %w", err)
-	}
-
-	if int64(len(data)) > limit {
-		return errSizeLimit
-	}
-
-	decoded, err := sng.Decode(data)
+// extractSNG streams each file out of r rather than holding the package in memory; the shared budget
+// bounds what is written.
+func (x *extractor) extractSNG(r io.ReaderAt, size int64) error {
+	decoded, err := sng.Decode(r, size)
 	if err != nil {
 		return fmt.Errorf("decode sng: %w", err)
 	}
 
 	for _, file := range decoded.Files {
-		if err = x.writeEntry(file.Name, bytes.NewReader(file.Data)); err != nil {
+		if err = x.writeEntry(file.Name, file.Open()); err != nil {
 			return err
 		}
 	}

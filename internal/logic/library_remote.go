@@ -265,7 +265,10 @@ func (s *Service) downloadRemoteSongs(ctx context.Context, fetch songFetcher, li
 		case res.err != nil:
 			failed++
 
-			s.logger.Error().Err(res.err).Str("song", res.song.Name).Msg("Failed to download song during sync")
+			// Stopping fails the songs in flight; that's not worth logging.
+			if ctx.Err() == nil {
+				s.logger.Error().Err(res.err).Str("song", res.song.Name).Msg("Failed to download song during sync")
+			}
 		case old != nil:
 			if err := s.deleteSongRow(context.WithoutCancel(ctx), library, old); err != nil {
 				s.logger.Error().Err(err).Str("song", old.Name).Msg("Failed to delete replaced song")
@@ -300,7 +303,7 @@ func (s *Service) fetchOrigin(ctx context.Context, song *model.Song, dir string)
 	link := originURL(song)
 
 	if hasMirror(song) {
-		err := s.downloadFromChorus(ctx, chorus.MirrorURL(song.DownloadHash), dir)
+		err := downloadFromChorus(ctx, s.httpClient, chorus.MirrorURL(song.DownloadHash), dir)
 		if err == nil {
 			return nil
 		}
@@ -321,7 +324,7 @@ func (s *Service) fetchOrigin(ctx context.Context, song *model.Song, dir string)
 		return errNoOrigin
 	}
 
-	if err := s.downloadFromHost(ctx, link, song.Name, dir); err != nil {
+	if err := downloadFromHost(ctx, s.hostClient, link, song.Name, dir); err != nil {
 		return fmt.Errorf("download from host: %w", err)
 	}
 
@@ -610,9 +613,7 @@ func (s *Service) remoteArt(ctx context.Context, library *model.Library, songID 
 // callers can share the slice without writing to it. A manifest link lists only songs with an origin,
 // as there's no share to download the rest from.
 func (s *Service) remoteManifestSongs(ctx context.Context, library *model.Library) ([]*model.Song, error) {
-	s.manifestMu.Lock()
-	cached := s.manifestCache[library.ID]
-	s.manifestMu.Unlock()
+	cached, _ := s.manifestCache.Get(library.ID)
 
 	manifest, etag, err := s.findManifest(ctx, library.URL, cached.etag)
 	if err != nil {
@@ -634,9 +635,7 @@ func (s *Service) remoteManifestSongs(ctx context.Context, library *model.Librar
 		song.Downloaded = false
 	}
 
-	s.manifestMu.Lock()
-	s.manifestCache[library.ID] = cachedManifest{etag: etag, songs: manifest.Songs}
-	s.manifestMu.Unlock()
+	s.manifestCache.Set(library.ID, cachedManifest{etag: etag, songs: manifest.Songs})
 
 	return manifest.Songs, nil
 }
@@ -653,7 +652,7 @@ func (s *Service) stageOrigin(ctx context.Context, song *model.Song, dir string)
 		return err
 	}
 
-	if err := s.convertPackage(ctx, dir); err != nil {
+	if err := s.convertPackage(ctx, dir, nil); err != nil {
 		return err
 	}
 

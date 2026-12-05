@@ -321,7 +321,7 @@ func TestImportSongsToLibraryAppliesCleanupRules(t *testing.T) {
 		writeSong(t, source, "[song]\nname = Wall\nartist = Good Kid\ncharter = Nobody\n")
 
 		result, err := s.ImportSongsToLibrary(ctx, lib.ID, []string{source}, nil)
-		if err != nil || result.Added != 0 || len(result.Archived) != 1 || !strings.HasSuffix(result.Archived[0], ": Duplicate") {
+		if err != nil || result.Added != 0 || len(result.Archived) != 1 || !strings.HasSuffix(result.Archived[0], ": Duplicate") || !slices.Equal(result.ArchivedReasons, []string{"Duplicate"}) {
 			t.Fatalf("ImportSongsToLibrary = %+v, %v; want the new copy archived as a duplicate", result, err)
 		}
 

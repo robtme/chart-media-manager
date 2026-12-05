@@ -70,9 +70,7 @@ func (s *Service) GetDashboardStats(ctx context.Context) (*model.DashboardStats,
 		}
 
 		// A counted catalog answers at once, so an unreachable remote only stalls the first load.
-		s.catalogMu.Lock()
-		summary, counted := s.catalogs[lib.ID]
-		s.catalogMu.Unlock()
+		summary, counted := s.catalogs.Get(lib.ID)
 
 		if counted {
 			recounted := s.recountCatalog(lib)
@@ -80,9 +78,7 @@ func (s *Service) GetDashboardStats(ctx context.Context) (*model.DashboardStats,
 			wg.Go(func() {
 				select {
 				case <-recounted:
-					s.catalogMu.Lock()
-					summary = s.catalogs[lib.ID]
-					s.catalogMu.Unlock()
+					summary, _ = s.catalogs.Get(lib.ID)
 				case <-time.After(recountWait):
 				case <-ctx.Done():
 				}
@@ -108,9 +104,7 @@ func (s *Service) GetDashboardStats(ctx context.Context) (*model.DashboardStats,
 				// the background, rather than each waiting out catalogTimeout again. A cancelled call
 				// proves nothing about the catalog, so it remembers nothing.
 				if ctx.Err() == nil {
-					s.catalogMu.Lock()
-					s.catalogs[lib.ID] = catalogSummary{size: stats.SongsByLibrary[lib.ID]}
-					s.catalogMu.Unlock()
+					s.catalogs.Set(lib.ID, catalogSummary{size: stats.SongsByLibrary[lib.ID]})
 				}
 
 				return
@@ -141,9 +135,7 @@ func (s *Service) countCatalog(ctx context.Context, lib *model.Library) (catalog
 		return catalogSummary{}, err
 	}
 
-	s.catalogMu.Lock()
-	s.catalogs[lib.ID] = summary
-	s.catalogMu.Unlock()
+	s.catalogs.Set(lib.ID, summary)
 
 	return summary, nil
 }
@@ -158,21 +150,16 @@ func newestSongs(songs []*model.Song) []*model.Song {
 // recountCatalog refreshes a remembered catalog count in the background, one recount per library. The
 // returned channel closes when the recount (this one, or one already running) is done.
 func (s *Service) recountCatalog(lib *model.Library) <-chan struct{} {
-	s.catalogMu.Lock()
-	defer s.catalogMu.Unlock()
-
-	if done, busy := s.catalogRecounts[lib.ID]; busy {
-		return done
-	}
-
 	done := make(chan struct{})
-	s.catalogRecounts[lib.ID] = done
+	if running, busy := s.catalogRecounts.LoadOrStore(lib.ID, done); busy {
+		existing, _ := running.(chan struct{})
+
+		return existing
+	}
 
 	s.background.Go(func() {
 		defer func() {
-			s.catalogMu.Lock()
-			delete(s.catalogRecounts, lib.ID)
-			s.catalogMu.Unlock()
+			s.catalogRecounts.Delete(lib.ID)
 			close(done)
 		}()
 

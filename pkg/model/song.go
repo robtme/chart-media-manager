@@ -167,11 +167,13 @@ func (f *SongFilter) hasInstrument(song *Song) bool {
 }
 
 // IngestResult reports what adding songs to a library did. Added counts the new songs that stayed in
-// the library; Archived describes each one its cleanup rules archived on arrival ("Artist - Name: reason").
+// the library; Archived describes each one its cleanup rules archived on arrival ("Artist - Name: reason"),
+// and ArchivedReasons holds just the reasons, in the same order.
 type IngestResult struct {
-	Archived []string `json:"archived"`
-	Failed   []string `json:"failed"`
-	Added    int      `json:"added"`
+	Archived        []string `json:"archived"`
+	ArchivedReasons []string `json:"archivedReasons"`
+	Failed          []string `json:"failed"`
+	Added           int      `json:"added"`
 }
 
 // HasDifficulty reports whether difficulties includes difficulty, in any case.

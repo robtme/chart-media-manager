@@ -11,6 +11,7 @@ const (
 	// DownloadStatusCleanedUp means the song arrived but the library's cleanup rules archived it.
 	DownloadStatusCleanedUp  DownloadStatus = "cleaned_up"
 	DownloadStatusCompleted  DownloadStatus = "completed"
+	DownloadStatusConverting DownloadStatus = "converting"
 	DownloadStatusFailed     DownloadStatus = "failed"
 	DownloadStatusInProgress DownloadStatus = "in_progress"
 	DownloadStatusManual     DownloadStatus = "manual"
@@ -30,9 +31,11 @@ type DownloadJob struct {
 	// LibraryID is the library the song goes into, of any type that takes songs.
 	LibraryID string `json:"libraryID"`
 	Source    Source `json:"source"`
+	Size      int64  `json:"size"`
 }
 
 // Finished reports whether the job is done, successfully or not.
 func (j *DownloadJob) Finished() bool {
-	return j.Status != DownloadStatusPending && j.Status != DownloadStatusInProgress
+	return j.Status != DownloadStatusPending && j.Status != DownloadStatusInProgress &&
+		j.Status != DownloadStatusConverting
 }

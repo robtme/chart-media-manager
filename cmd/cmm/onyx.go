@@ -11,8 +11,3 @@ func (a *App) GetOnyxStatus() model.OnyxStatus {
 func (a *App) RetryOnyx() {
 	a.logic.StartOnyxInstall(nil)
 }
-
-// emitOnyxStatus forwards Onyx install changes to the frontend.
-func (a *App) emitOnyxStatus(status model.OnyxStatus) {
-	a.wails.Event.Emit(eventOnyxStatus, status)
-}

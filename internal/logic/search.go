@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	cache "github.com/Code-Hex/go-generics-cache"
 	"github.com/robtme/chart-media-manager/pkg/chorus"
 	"github.com/robtme/chart-media-manager/pkg/deezer"
 	"github.com/robtme/chart-media-manager/pkg/lastfm"
@@ -52,15 +53,9 @@ var difficultyNames = map[string]string{
 	"x": difficultyExpert, "expert": difficultyExpert,
 }
 
-// cachedResponse is a source's response to one search, as searchCached last fetched it.
-type cachedResponse struct {
-	fetched time.Time
-	value   any
-}
-
-// sourceSearch is one source's raw results, before deduplication and duplicate flagging.
+// sourceSearch is one source's raw results, before deduplication and duplicate flagging. Pages is how
+// many results pages the source's matches span.
 type sourceSearch struct {
-	// pages is how many results pages the source's matches span.
 	pages   int
 	results []model.SearchResult
 }
@@ -380,13 +375,6 @@ func chorusResults(settings *model.Settings, songs []*chorus.Song) []model.Searc
 	return results
 }
 
-// clearSearchCache drops every cached search response, so the next searches ask the sources afresh.
-func (s *Service) clearSearchCache() {
-	s.searchCacheMu.Lock()
-	clear(s.searchCache)
-	s.searchCacheMu.Unlock()
-}
-
 // deduplicateResults keeps one result per song, in first-seen order: Chorus over RhythmVerse (a
 // direct .sng), otherwise the newer upload.
 func deduplicateResults(results []model.SearchResult) []model.SearchResult {
@@ -552,12 +540,10 @@ func rhythmVerseResults(settings *model.Settings, res *rhythmverse.SearchRespons
 // a source that was down is asked again next time. Cached responses are shared, so callers mustn't
 // modify them.
 func searchCached[T any](s *Service, key string, fetch func() (T, error)) (T, error) {
-	s.searchCacheMu.Lock()
-	cached, ok := s.searchCache[key]
-	s.searchCacheMu.Unlock()
-
-	if value, isT := cached.value.(T); ok && isT && time.Since(cached.fetched) < searchCacheTTL {
-		return value, nil
+	if cached, ok := s.searchCache.Get(key); ok {
+		if value, isT := cached.(T); isT {
+			return value, nil
+		}
 	}
 
 	value, err := fetch()
@@ -565,15 +551,7 @@ func searchCached[T any](s *Service, key string, fetch func() (T, error)) (T, er
 		return value, err
 	}
 
-	s.searchCacheMu.Lock()
-	defer s.searchCacheMu.Unlock()
-
-	// Emptied rather than evicted LRU: one user's searches rarely fill it within a TTL.
-	if len(s.searchCache) >= searchCacheSize {
-		clear(s.searchCache)
-	}
-
-	s.searchCache[key] = cachedResponse{fetched: time.Now(), value: value}
+	s.searchCache.Set(key, value, cache.WithExpiration(searchCacheTTL))
 
 	return value, nil
 }

@@ -27,7 +27,6 @@ type compressingResponseWriter struct {
 	writer   io.Writer
 	closer   io.Closer
 	encoding string
-	chosen   bool
 }
 
 // Close finalizes the compressor (if one was chosen).
@@ -62,7 +61,7 @@ func (w *compressingResponseWriter) Write(b []byte) (int, error) {
 func (w *compressingResponseWriter) WriteHeader(status int) {
 	// These statuses carry no body, so a compressor would only add a Content-Encoding to nothing.
 	if status == http.StatusNoContent || status == http.StatusNotModified {
-		w.chosen, w.writer = true, w.ResponseWriter
+		w.writer = w.ResponseWriter
 	}
 
 	w.choose()
@@ -71,11 +70,10 @@ func (w *compressingResponseWriter) WriteHeader(status int) {
 
 // choose decides, based on the response Content-Type, whether to wrap the body in a compressor.
 func (w *compressingResponseWriter) choose() {
-	if w.chosen {
+	if w.writer != nil {
 		return
 	}
 
-	w.chosen = true
 	w.writer = w.ResponseWriter
 
 	if !compressibleContentType(w.Header().Get("Content-Type")) {
@@ -171,7 +169,7 @@ func compressibleContentType(contentType string) bool {
 }
 
 // handleResponseCompression compresses responses when the client accepts a supported encoding.
-func (s *Server) handleResponseCompression(next http.Handler) http.Handler {
+func handleResponseCompression(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Accept-Encoding")
 

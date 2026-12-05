@@ -86,6 +86,7 @@ func Convert(ctx context.Context, onyxPath string, sourceFile string, destDir st
 	// Onyx's import command writes <name>_import into the working directory.
 	importCmd := exec.CommandContext(ctx, onyxPath, "import", sourceFile)
 	importCmd.Dir = tempDir
+	hideConsole(importCmd)
 
 	importOutput, err := importCmd.CombinedOutput()
 	if err != nil {
@@ -104,6 +105,7 @@ func Convert(ctx context.Context, onyxPath string, sourceFile string, destDir st
 	outZip := filepath.Join(tempDir, "out.zip")
 	buildCmd := exec.CommandContext(ctx, onyxPath, "build", importDir, "--target", "ps", "--to", outZip)
 	buildCmd.Dir = tempDir
+	hideConsole(buildCmd)
 
 	if output, err := buildCmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("onyx build: %w (output: %s)", err, string(output))

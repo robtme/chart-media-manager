@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"uuid"
 
+	"github.com/robtme/chart-media-manager/pkg/httpclient"
 	"github.com/robtme/chart-media-manager/pkg/model"
 	"gopkg.in/ini.v1"
 )
@@ -22,6 +24,8 @@ const (
 	downloadSourceKey = "cmm_download_source"
 	// downloadURLKey is the song.ini key holding the charter's own link to the chart (see SearchResult.HostURL).
 	downloadURLKey = "cmm_download_url"
+	// sizeEventInterval spaces a download's size updates, as each one makes the UI reload the queue.
+	sizeEventInterval = 500 * time.Millisecond
 	// maxFinishedDownloads caps how many completed/failed jobs the queue keeps, so a long-running
 	// headless server's queue doesn't grow forever between manual clears.
 	maxFinishedDownloads = 200
@@ -73,7 +77,7 @@ func (s *Service) RetryDownloads(jobIDs []string) {
 
 	for _, job := range s.downloadJobs {
 		if job.Finished() && slices.Contains(jobIDs, job.ID) {
-			job.Status, job.Message, job.Result.ManualDownloadURL = model.DownloadStatusPending, "", ""
+			job.Status, job.Message, job.Result.ManualDownloadURL, job.Size = model.DownloadStatusPending, "", "", 0
 		}
 	}
 
@@ -120,6 +124,15 @@ func (s *Service) executeDownload(ctx context.Context, job *model.DownloadJob) (
 	return b.ingest(ctx, []ingestSource{{
 		name:  job.Name,
 		stage: func(ctx context.Context, dir string) error { return s.fetchSong(ctx, job, dir) },
+		converting: func(active bool) {
+			s.downloadMu.Lock()
+			job.Status = model.DownloadStatusInProgress
+			if active {
+				job.Status = model.DownloadStatusConverting
+			}
+			s.downloadMu.Unlock()
+			s.downloadsChanged()
+		},
 		finish: func(dir string) error {
 			if err := s.updateMetadataAfterDownload(dir, job.Result); err != nil {
 				return err
@@ -137,11 +150,33 @@ func (s *Service) executeDownload(ctx context.Context, job *model.DownloadJob) (
 
 // fetchSong downloads the job's song from its source into dir.
 func (s *Service) fetchSong(ctx context.Context, job *model.DownloadJob, dir string) error {
+	// The last bytes can arrive within sizeEventInterval of the previous update.
+	defer s.downloadsChanged()
+
+	var lastEvent time.Time
+
+	count := func(n int64) {
+		s.downloadMu.Lock()
+		job.Size += n
+		notify := time.Since(lastEvent) >= sizeEventInterval
+		if notify {
+			lastEvent = time.Now()
+		}
+		s.downloadMu.Unlock()
+
+		if notify {
+			s.downloadsChanged()
+		}
+	}
+
+	chorusClient := httpclient.CountBytes(s.httpClient, count)
+	hostClient := httpclient.CountBytes(s.hostClient, count)
+
 	var err error
 
 	switch job.Source {
 	case model.SourceChorus:
-		err = s.downloadFromChorus(ctx, job.Result.DownloadURL, dir)
+		err = downloadFromChorus(ctx, chorusClient, job.Result.DownloadURL, dir)
 		// As fetchOrigin does, a failed mirror falls back to the charter's own copy.
 		if err != nil && isPublicHTTPS(job.Result.HostURL) && ctx.Err() == nil {
 			s.logger.Warn().Err(err).Str("song", job.Name).Msg("Chorus download failed; trying the charter's link")
@@ -150,12 +185,18 @@ func (s *Service) fetchSong(ctx context.Context, job *model.DownloadJob, dir str
 				return err
 			}
 
-			if err = s.downloadFromHost(ctx, job.Result.HostURL, job.Result.Title, dir); err == nil {
+			// The fallback counts its own bytes.
+			s.downloadMu.Lock()
+			job.Size = 0
+			s.downloadMu.Unlock()
+			s.downloadsChanged()
+
+			if err = downloadFromHost(ctx, hostClient, job.Result.HostURL, job.Result.Title, dir); err == nil {
 				err = refusePack(dir)
 			}
 		}
 	case model.SourceRhythmVerse:
-		err = s.downloadFromHost(ctx, job.Result.DownloadURL, job.Result.Title, dir)
+		err = downloadFromHost(ctx, hostClient, job.Result.DownloadURL, job.Result.Title, dir)
 	default:
 		return fmt.Errorf("unknown download source: %s", job.Source)
 	}
@@ -186,7 +227,12 @@ func (s *Service) processDownload(ctx context.Context, job *model.DownloadJob) {
 	case result.Added == 0:
 		// The download worked; cleanup archiving the song is the rules doing their job, not a failure.
 		job.Status = model.DownloadStatusCleanedUp
-		job.Message = strings.Join(result.Archived, "; ")
+		// A lone song shows just its reason; its queue row already names it.
+		if len(result.ArchivedReasons) == 1 && len(result.Failed) == 0 {
+			job.Message = result.ArchivedReasons[0]
+		} else {
+			job.Message = strings.Join(result.Archived, "; ")
+		}
 	default:
 		job.Status = model.DownloadStatusCompleted
 	}

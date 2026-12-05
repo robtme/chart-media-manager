@@ -60,7 +60,7 @@ func TestDownloadFromHost(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := s.downloadFromHost(context.Background(), server.URL, "archive.bin", destDir); err != nil {
+			if err := downloadFromHost(context.Background(), s.hostClient, server.URL, "archive.bin", destDir); err != nil {
 				t.Fatalf("downloadFromHost: %v", err)
 			}
 
@@ -77,22 +77,26 @@ func TestDownloadFromHost(t *testing.T) {
 }
 
 func TestDownloadHost(t *testing.T) {
-	tests := map[string]string{
-		"https://drive.google.com/file/d/x":     hostGoogleDrive,
-		"https://www.mediafire.com/file/x":      hostMediaFire,
-		"https://www.dropbox.com/s/x/y?dl=0":    hostDropbox,
-		"https://mega.nz/file/x":                hostMega,
-		"https://mega.co.nz/#!x!y":              hostMega,
-		"https://x.example/?mega.nz":            "",
-		"https://evil.example/drive.google.com": "",
-		"https://notmega.nz/file":               "",
-		"::not a url":                           "",
+	tests := []struct {
+		name   string
+		rawURL string
+		want   string
+	}{
+		{name: "google drive", rawURL: "https://drive.google.com/file/d/x", want: hostGoogleDrive},
+		{name: "mediafire", rawURL: "https://www.mediafire.com/file/x", want: hostMediaFire},
+		{name: "dropbox", rawURL: "https://www.dropbox.com/s/x/y?dl=0", want: hostDropbox},
+		{name: "mega", rawURL: "https://mega.nz/file/x", want: hostMega},
+		{name: "mega legacy", rawURL: "https://mega.co.nz/#!x!y", want: hostMega},
+		{name: "host in query", rawURL: "https://x.example/?mega.nz"},
+		{name: "host in path", rawURL: "https://evil.example/drive.google.com"},
+		{name: "lookalike host", rawURL: "https://notmega.nz/file"},
+		{name: "invalid url", rawURL: "::not a url"},
 	}
 
-	for rawURL, want := range tests {
-		t.Run(rawURL, func(t *testing.T) {
-			if got := downloadHost(rawURL); got != want {
-				t.Errorf("downloadHost(%q) = %q, want %q", rawURL, got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := downloadHost(tt.rawURL); got != tt.want {
+				t.Errorf("downloadHost(%q) = %q, want %q", tt.rawURL, got, tt.want)
 			}
 		})
 	}

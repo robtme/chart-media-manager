@@ -33,20 +33,19 @@ type problemError struct {
 	Status int `json:"status"`
 }
 
-// request is one call to the server.
+// request is one call to the server. header holds extra request headers. payload, when set, is sent
+// CBOR-encoded as the body. stream, when set, is sent instead of payload as is, with contentType: an
+// upload too big to buffer. sink, when set, receives a successful response's decoded body instead of
+// the response: a song archive too big to hold in memory. timeout is defaultTimeout when zero.
 type request struct {
-	header   http.Header // Extra request headers.
-	method   string
-	endpoint string
-	// payload, when set, is sent CBOR-encoded as the body.
-	payload any
-	// stream, when set, is sent instead of payload as is, with contentType: an upload too big to buffer.
+	header      http.Header
+	method      string
+	endpoint    string
+	payload     any
 	stream      io.Reader
 	contentType string
-	// sink, when set, receives a successful response's decoded body instead of the response: a song
-	// archive too big to hold in memory.
-	sink    io.Writer
-	timeout time.Duration // defaultTimeout when zero.
+	sink        io.Writer
+	timeout     time.Duration
 }
 
 // response is a finished response: its status and headers.

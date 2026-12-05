@@ -114,6 +114,47 @@ func TestStageSource(t *testing.T) {
 		}
 	})
 
+	// Only a package Onyx converts here reports converting, then clears it; a chart or a raw upload doesn't.
+	t.Run("converting", func(t *testing.T) {
+		s, _ := newTestService(t)
+		// A missing binary fails the conversion at once, without installing Onyx.
+		s.setOnyxStatus(model.OnyxStatus{Path: filepath.Join(t.TempDir(), "onyx")})
+
+		writeFile := func(name string) func(context.Context, string) error {
+			return func(_ context.Context, dir string) error {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					return err
+				}
+
+				return os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600)
+			}
+		}
+
+		tests := []struct {
+			name    string
+			file    string
+			want    []bool
+			convert bool
+		}{
+			{name: "chart", file: "notes.chart", convert: true},
+			{name: "raw upload", file: "song.con"},
+			{name: "package", file: "song.con", want: []bool{true, false}, convert: true},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				var calls []bool
+
+				source := ingestSource{converting: func(active bool) { calls = append(calls, active) }, stage: writeFile(tt.file)}
+				_ = s.stageSource(context.Background(), source, filepath.Join(t.TempDir(), "song"), tt.convert)
+
+				if !slices.Equal(calls, tt.want) {
+					t.Errorf("converting calls = %v, want %v", calls, tt.want)
+				}
+			})
+		}
+	})
+
 	// The owner's copy had nothing generated, so the origin copy must end with none.
 	t.Run("origin copy matches an owner without generated sections", func(t *testing.T) {
 		s, _ := newTestService(t)

@@ -25,27 +25,28 @@ func TestParseLink(t *testing.T) {
 	folderKey := b64(bytes.Repeat([]byte{2}, aesKeySize))
 
 	tests := []struct {
+		name   string
 		url    string
 		handle string
 		sub    string
 		folder bool
 		bad    bool
 	}{
-		{url: "https://mega.nz/file/abc#" + fileKey, handle: "abc"},
-		{url: "http://mega.nz/#!abc!" + fileKey, handle: "abc"},
-		{url: "https://mega.nz/folder/def#" + folderKey, handle: "def", folder: true},
-		{url: "https://mega.nz/folder/def#" + folderKey + "/folder/sub", handle: "def", folder: true, sub: "sub"},
-		{url: "https://mega.nz/folder/def#" + folderKey + "/file/one", handle: "def", folder: true, sub: "one"},
-		{url: "https://mega.nz/#F!def!" + folderKey, handle: "def", folder: true},
-		{url: "https://mega.nz/#F!def!" + folderKey + "!sub", handle: "def", folder: true, sub: "sub"},
-		{url: "https://mega.nz/#F!def!" + folderKey + "?one", handle: "def", folder: true, sub: "one"},
-		{url: "https://mega.nz/file/abc#" + folderKey, bad: true},
-		{url: "https://mega.nz/file/abc", bad: true},
-		{url: "https://mega.nz/", bad: true},
+		{name: "file", url: "https://mega.nz/file/abc#" + fileKey, handle: "abc"},
+		{name: "legacy file", url: "http://mega.nz/#!abc!" + fileKey, handle: "abc"},
+		{name: "folder", url: "https://mega.nz/folder/def#" + folderKey, handle: "def", folder: true},
+		{name: "folder sub", url: "https://mega.nz/folder/def#" + folderKey + "/folder/sub", handle: "def", folder: true, sub: "sub"},
+		{name: "folder file", url: "https://mega.nz/folder/def#" + folderKey + "/file/one", handle: "def", folder: true, sub: "one"},
+		{name: "legacy folder", url: "https://mega.nz/#F!def!" + folderKey, handle: "def", folder: true},
+		{name: "legacy folder sub", url: "https://mega.nz/#F!def!" + folderKey + "!sub", handle: "def", folder: true, sub: "sub"},
+		{name: "legacy folder file", url: "https://mega.nz/#F!def!" + folderKey + "?one", handle: "def", folder: true, sub: "one"},
+		{name: "file with folder key", url: "https://mega.nz/file/abc#" + folderKey, bad: true},
+		{name: "file without key", url: "https://mega.nz/file/abc", bad: true},
+		{name: "no path", url: "https://mega.nz/", bad: true},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.url, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			l, err := parseLink(tt.url)
 			if tt.bad {
 				if err == nil {
@@ -63,10 +64,22 @@ func TestParseLink(t *testing.T) {
 }
 
 func TestAPICode(t *testing.T) {
-	for raw, want := range map[string]int{`-9`: -9, `[-16]`: -16, `[{"s":1}]`: 0, `[]`: -1, `oops`: -1} {
-		t.Run(raw, func(t *testing.T) {
-			if code, _ := apiCode([]byte(raw)); code != want {
-				t.Errorf("apiCode(%s) = %d, want %d", raw, code, want)
+	tests := []struct {
+		name string
+		raw  string
+		want int
+	}{
+		{name: "bare code", raw: `-9`, want: -9},
+		{name: "code in array", raw: `[-16]`, want: -16},
+		{name: "result object", raw: `[{"s":1}]`, want: 0},
+		{name: "empty array", raw: `[]`, want: -1},
+		{name: "not json", raw: `oops`, want: -1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if code, _ := apiCode([]byte(tt.raw)); code != tt.want {
+				t.Errorf("apiCode(%s) = %d, want %d", tt.raw, code, tt.want)
 			}
 		})
 	}
@@ -198,12 +211,23 @@ func TestFetchFile(t *testing.T) {
 }
 
 func TestSafeName(t *testing.T) {
-	for name, want := range map[string]string{
-		"AC/DC": "ACDC", "..": "_", "": "_", "song.ini": "song.ini", `..\..\x`: "....x", "a:b": "ab",
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := safeName(name); got != want {
-				t.Errorf("safeName(%q) = %q, want %q", name, got, want)
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "slash", in: "AC/DC", want: "ACDC"},
+		{name: "dots", in: "..", want: "_"},
+		{name: "empty", in: "", want: "_"},
+		{name: "extension", in: "song.ini", want: "song.ini"},
+		{name: "backslashes", in: `..\..\x`, want: "....x"},
+		{name: "colon", in: "a:b", want: "ab"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := safeName(tt.in); got != tt.want {
+				t.Errorf("safeName(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
 	}

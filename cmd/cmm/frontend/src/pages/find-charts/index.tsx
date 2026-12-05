@@ -18,7 +18,6 @@ import { useElapsed } from '@utils/use-elapsed'
 import { useLatest } from '@utils/use-latest'
 import { useDownloadTarget } from '@utils/use-library-choice'
 import { useQueueChart } from '@utils/use-queue-chart'
-import { useToast } from '@utils/use-toast'
 import { LatestCharts } from '@wails/cmd/cmm/app'
 import * as model from '@wails/pkg/model/models'
 import * as rhythmverse from '@wails/pkg/rhythmverse/models'
@@ -38,7 +37,6 @@ type FindChartsProps = {
 }
 
 const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
-    const toast = useToast()
     const { stop: stopPreview } = usePreviewControls()
     // libraryID is the library charts download into, and the one results are checked against for duplicates.
     const target = useDownloadTarget()
@@ -181,11 +179,6 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
     }
 
     const handleDownload = async (result: model.SearchResult) => {
-        if (!libraryID) {
-            toast.error('Select a library to download to')
-            return
-        }
-
         if (!result.directDownload) {
             const question =
                 'Direct download is not supported for this source. Would you like to open the download page in your browser?'
@@ -402,9 +395,13 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
                             >
                                 {visible.map((song) => (
                                     // -m-px p-px keeps the clipped hover edge visible.
-                                    <div className="-m-px p-px" key={resultKey(song)}>
+                                    <div
+                                        className="-m-px p-px"
+                                        key={resultKey(song)}
+                                        title={libraryID ? undefined : 'Create a library to download charts into'}
+                                    >
                                         <ResultCard
-                                            disabled={searching}
+                                            disabled={searching || !libraryID}
                                             onDownload={(s) => void handleDownload(s)}
                                             onSearch={searchFor}
                                             queued={queued.has(queueKey(song))}

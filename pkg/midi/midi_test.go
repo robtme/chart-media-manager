@@ -38,23 +38,27 @@ func trackNameEvent(name string) []byte {
 }
 
 func TestInstrumentForTrack(t *testing.T) {
-	tests := map[string]string{
-		"PART GUITAR":          "Single",
-		"T1 GEMS":              "Single",
-		"part guitar":          "Single",
-		"PART GUITAR COOP":     "DoubleGuitar",
-		"PART GUITAR COOP GHL": "GHLCoop",
-		"PART GUITAR GHL":      "GHLGuitar",
-		"PART DRUMS_2X":        "Drums",
-		"PART KEYS":            "Keyboard",
-		"PART KEYS_ANIM_LH":    "",
-		"EVENTS":               "",
+	tests := []struct {
+		name  string
+		track string
+		want  string
+	}{
+		{name: "guitar", track: "PART GUITAR", want: "Single"},
+		{name: "gems", track: "T1 GEMS", want: "Single"},
+		{name: "lowercase", track: "part guitar", want: "Single"},
+		{name: "coop", track: "PART GUITAR COOP", want: "DoubleGuitar"},
+		{name: "ghl coop", track: "PART GUITAR COOP GHL", want: "GHLCoop"},
+		{name: "ghl guitar", track: "PART GUITAR GHL", want: "GHLGuitar"},
+		{name: "drums 2x", track: "PART DRUMS_2X", want: "Drums"},
+		{name: "keys", track: "PART KEYS", want: "Keyboard"},
+		{name: "keys animation", track: "PART KEYS_ANIM_LH", want: ""},
+		{name: "events", track: "EVENTS", want: ""},
 	}
 
-	for name, want := range tests {
-		t.Run(name, func(t *testing.T) {
-			if got, _ := instrumentForTrack(name); got != want {
-				t.Errorf("instrumentForTrack(%q) = %q, want %q", name, got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, _ := instrumentForTrack(tt.track); got != tt.want {
+				t.Errorf("instrumentForTrack(%q) = %q, want %q", tt.track, got, tt.want)
 			}
 		})
 	}

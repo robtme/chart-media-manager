@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 
 import { useAppContext } from '@context/app/context'
 import * as model from '@wails/pkg/model/models'
@@ -25,12 +25,7 @@ export const useLibraryChoice = (storageKey: string, filter: (library: model.Lib
     const { libraries, servers } = useAppContext()
     const saved = useSyncExternalStore(subscribe, () => load(storageKey))
 
-    const options = useMemo(
-        () => libraries.filter(filter).map((lib) => ({ label: libraryLabel(lib, servers), value: lib.id })),
-        // filter is a constant per caller.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [libraries, servers]
-    )
+    const options = libraries.filter(filter).map((lib) => ({ label: libraryLabel(lib, servers), value: lib.id }))
 
     const value = options.some((option) => option.value === saved) ? saved : (options[0]?.value ?? '')
 

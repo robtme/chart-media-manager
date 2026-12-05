@@ -425,14 +425,16 @@ func TestServerBackendRestoreSong(t *testing.T) {
 func TestServerBackendIngest(t *testing.T) {
 	chart := "[ExpertKeyboard]\n{\n  0 = N 0 0\n}\n[HardKeyboard]\n{\n  0 = N 0 0\n}\n[MediumKeyboard]\n{\n  0 = N 0 0\n}\n"
 
-	for _, tt := range []struct {
+	tests := []struct {
 		name         string
 		ignored      []string
 		wantArchived bool
 	}{
 		{name: "keys checked", wantArchived: true},
 		{name: "keys ignored", ignored: []string{"Keyboard"}},
-	} {
+	}
+
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
 			server, serverLib, client, mirror := newServerPair(t, false)

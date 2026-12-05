@@ -20,6 +20,9 @@ import (
 )
 
 const (
+	// maxSectionSize caps the metadata and file index, which a decompression bomb can otherwise back
+	// with real bytes.
+	maxSectionSize = 16 << 20 // 16 MiB.
 	// minIndexEntrySize is a file index entry with an empty name: its name length, contents length and offset.
 	minIndexEntrySize = 1 + 8 + 8
 	// minMetadataEntrySize is a metadata entry with an empty key and value: their two 4-byte lengths.
@@ -28,8 +31,31 @@ const (
 
 // File represents a file in an SNG archive.
 type File struct {
+	data *io.SectionReader
+	mask []byte
 	Name string
-	Data []byte
+}
+
+// Open returns a reader over the unmasked contents. Each call starts at the beginning.
+func (f *File) Open() io.Reader {
+	return &unmasker{mask: f.mask, src: io.NewSectionReader(f.data, 0, f.data.Size())}
+}
+
+// unmasker undoes the XOR mask as bytes are read; the mask is keyed by position in the file.
+type unmasker struct {
+	mask []byte
+	pos  int64
+	src  io.Reader
+}
+
+func (u *unmasker) Read(p []byte) (int, error) {
+	n, err := u.src.Read(p)
+	for i := range n {
+		p[i] ^= u.mask[u.pos%16] ^ byte(u.pos&0xFF)
+		u.pos++
+	}
+
+	return n, err //nolint:wrapcheck // io.EOF must pass through unwrapped.
 }
 
 // SNG represents a decoded SNG archive.
@@ -54,26 +80,27 @@ func (s *SNG) INI() []byte {
 	return []byte(ini.String())
 }
 
-// Decode extracts an SNG file and returns the decoded contents.
-func Decode(body []byte) (*SNG, error) {
-	r := bytes.NewReader(body)
+// Decode reads an SNG file's header, metadata and file index from r, which is size bytes long, and
+// returns the decoded contents. File data stays in r until a File is opened.
+func Decode(r io.ReaderAt, size int64) (*SNG, error) {
+	sr := io.NewSectionReader(r, 0, size)
 
-	xorMask, err := readHeader(r)
+	xorMask, err := readHeader(sr)
 	if err != nil {
 		return nil, err
 	}
 
-	metadata, err := readMetadata(r)
+	metadata, err := readMetadata(sr)
 	if err != nil {
 		return nil, err
 	}
 
-	index, err := readIndex(r)
+	index, err := readIndex(sr)
 	if err != nil {
 		return nil, err
 	}
 
-	files, err := readFiles(r, body, index, xorMask)
+	files, err := readFiles(sr, index, xorMask)
 	if err != nil {
 		return nil, err
 	}
@@ -88,10 +115,10 @@ type fileEntry struct {
 	offset uint64
 }
 
-// readFiles unmasks each indexed file from body. Offsets are absolute, and every one is checked
-// against body before it's sliced. Entries may overlap, so their lengths together are capped at the data
-// section's, or a small file could have the same bytes copied out once per entry.
-func readFiles(r *bytes.Reader, body []byte, index []fileEntry, xorMask []byte) ([]File, error) {
+// readFiles wraps each indexed file's masked bytes in a File. Offsets are absolute, and every one is
+// checked against the archive size. Entries may overlap, so their lengths together are capped at the data
+// section's, or a small file could have the same bytes read out once per entry.
+func readFiles(r *io.SectionReader, index []fileEntry, xorMask []byte) ([]File, error) {
 	var fileDataLen uint64
 	if err := binary.Read(r, binary.LittleEndian, &fileDataLen); err != nil {
 		return nil, fmt.Errorf("read file data length: %w", err)
@@ -102,44 +129,49 @@ func readFiles(r *bytes.Reader, body []byte, index []fileEntry, xorMask []byte) 
 		return nil, fmt.Errorf("get file data start: %w", err)
 	}
 
+	size := uint64(r.Size())
+
 	// Unsigned and in subtraction form, as below, so a huge length can't wrap past the check.
-	if uint64(fileDataStart) > uint64(len(body)) || fileDataLen > uint64(len(body))-uint64(fileDataStart) {
+	if uint64(fileDataStart) > size || fileDataLen > size-uint64(fileDataStart) {
 		return nil, fmt.Errorf("file data section extends beyond file: start=%d, len=%d, total=%d",
-			fileDataStart, fileDataLen, len(body))
+			fileDataStart, fileDataLen, size)
 	}
 
 	files := make([]File, 0, len(index))
-	bodyLen := uint64(len(body))
 
 	var total uint64
 
 	for _, entry := range index {
 		// Checked as unsigned, in subtraction form, so neither a huge offset nor offset+length can
 		// overflow past the bound.
-		if entry.offset > bodyLen || entry.length > bodyLen-entry.offset {
+		if entry.offset > size || entry.length > size-entry.offset {
 			return nil, fmt.Errorf("file %s extends beyond data: start=%d, len=%d, total=%d",
-				entry.name, entry.offset, entry.length, len(body))
+				entry.name, entry.offset, entry.length, size)
 		}
 
 		if total += entry.length; total > fileDataLen {
 			return nil, fmt.Errorf("files total more than the %d-byte data section", fileDataLen)
 		}
 
-		masked := body[entry.offset : entry.offset+entry.length]
-		data := make([]byte, entry.length)
-
-		for i := range entry.length {
-			data[i] = masked[i] ^ xorMask[i%16] ^ byte(i&0xFF)
-		}
-
-		files = append(files, File{Name: entry.name, Data: data})
+		files = append(files, File{
+			data: io.NewSectionReader(r, int64(entry.offset), int64(entry.length)),
+			mask: xorMask,
+			Name: entry.name,
+		})
 	}
 
 	return files, nil
 }
 
+// remaining is how many bytes r has left to read.
+func remaining(r *io.SectionReader) uint64 {
+	pos, _ := r.Seek(0, io.SeekCurrent) // Seeking a SectionReader to its current offset can't fail.
+
+	return uint64(r.Size() - pos)
+}
+
 // readHeader checks the SNGPKG identifier and returns the XOR mask the file data is masked with.
-func readHeader(r *bytes.Reader) ([]byte, error) {
+func readHeader(r *io.SectionReader) ([]byte, error) {
 	header := make([]byte, 6)
 	if _, err := io.ReadFull(r, header); err != nil {
 		return nil, fmt.Errorf("read header: %w", err)
@@ -163,9 +195,8 @@ func readHeader(r *bytes.Reader) ([]byte, error) {
 }
 
 // readIndex reads the file index. Each entry takes at least 17 bytes, so a count above that share of
-// the index section's length or of the remaining bytes is malformed, which also stops a hostile count
-// forcing a giant make().
-func readIndex(r *bytes.Reader) ([]fileEntry, error) {
+// the index length, the remaining bytes or maxSectionSize is malformed; names together are capped too.
+func readIndex(r *io.SectionReader) ([]fileEntry, error) {
 	var indexLen uint64
 	if err := binary.Read(r, binary.LittleEndian, &indexLen); err != nil {
 		return nil, fmt.Errorf("read file index length: %w", err)
@@ -176,16 +207,22 @@ func readIndex(r *bytes.Reader) ([]fileEntry, error) {
 		return nil, fmt.Errorf("read file count: %w", err)
 	}
 
-	if count > min(indexLen, uint64(r.Len()))/minIndexEntrySize {
-		return nil, fmt.Errorf("file count %d exceeds remaining data %d", count, r.Len())
+	if count > min(indexLen, remaining(r), maxSectionSize)/minIndexEntrySize {
+		return nil, fmt.Errorf("file count %d exceeds remaining data %d", count, remaining(r))
 	}
 
 	index := make([]fileEntry, count)
+
+	var total uint64
 
 	for i := range count {
 		var nameLen byte
 		if err := binary.Read(r, binary.LittleEndian, &nameLen); err != nil {
 			return nil, fmt.Errorf("read filename length for file %d: %w", i, err)
+		}
+
+		if total += uint64(nameLen); total > maxSectionSize {
+			return nil, fmt.Errorf("file names total more than %d bytes", maxSectionSize)
 		}
 
 		name := make([]byte, nameLen)
@@ -208,16 +245,16 @@ func readIndex(r *bytes.Reader) ([]fileEntry, error) {
 }
 
 // readLenPrefixed reads a 4-byte little-endian length followed by that many bytes. The length is
-// signed in the SNG format; a negative value (or one larger than the reader's remaining bytes) is
+// signed in the SNG format; a negative value (or one past the remaining bytes or maxSectionSize) is
 // rejected before allocating so a malformed file cannot panic makeslice or force a huge allocation.
-func readLenPrefixed(r *bytes.Reader, what string) ([]byte, error) {
+func readLenPrefixed(r *io.SectionReader, what string) ([]byte, error) {
 	var length int32
 	if err := binary.Read(r, binary.LittleEndian, &length); err != nil {
 		return nil, fmt.Errorf("read %s length: %w", what, err)
 	}
 
-	if length < 0 || int64(length) > int64(r.Len()) {
-		return nil, fmt.Errorf("invalid %s length %d (remaining %d)", what, length, r.Len())
+	if length < 0 || uint64(length) > min(remaining(r), maxSectionSize) {
+		return nil, fmt.Errorf("invalid %s length %d (remaining %d)", what, length, remaining(r))
 	}
 
 	buf := make([]byte, length)
@@ -229,8 +266,8 @@ func readLenPrefixed(r *bytes.Reader, what string) ([]byte, error) {
 }
 
 // readMetadata reads the song.ini key-value section. Each entry takes at least 8 bytes, so a count
-// above that share of the remaining bytes is malformed.
-func readMetadata(r *bytes.Reader) (map[string]string, error) {
+// above that share of the remaining bytes is malformed, and the section is capped at maxSectionSize.
+func readMetadata(r *io.SectionReader) (map[string]string, error) {
 	var metadataLen uint64
 	if err := binary.Read(r, binary.LittleEndian, &metadataLen); err != nil {
 		return nil, fmt.Errorf("read metadata length: %w", err)
@@ -241,11 +278,13 @@ func readMetadata(r *bytes.Reader) (map[string]string, error) {
 		return nil, fmt.Errorf("read metadata count: %w", err)
 	}
 
-	if count > uint64(r.Len())/minMetadataEntrySize {
-		return nil, fmt.Errorf("metadata count %d exceeds remaining data %d", count, r.Len())
+	if count > remaining(r)/minMetadataEntrySize {
+		return nil, fmt.Errorf("metadata count %d exceeds remaining data %d", count, remaining(r))
 	}
 
 	metadata := make(map[string]string)
+
+	var total uint64
 
 	for range count {
 		key, err := readLenPrefixed(r, "metadata key")
@@ -256,6 +295,11 @@ func readMetadata(r *bytes.Reader) (map[string]string, error) {
 		value, err := readLenPrefixed(r, "metadata value")
 		if err != nil {
 			return nil, err
+		}
+
+		// Counting each entry's length prefixes also stops a flood of empty entries.
+		if total += minMetadataEntrySize + uint64(len(key)+len(value)); total > maxSectionSize {
+			return nil, fmt.Errorf("metadata totals more than %d bytes", maxSectionSize)
 		}
 
 		metadata[string(key)] = string(value)

@@ -31,11 +31,13 @@ const (
 type delivery int
 
 // ingestSource is one inbound item. stage fetches it into an empty dir; finish, when set, runs on the
-// prepared song (a download applies its search result's metadata).
+// prepared song (a download applies its search result's metadata); converting, when set, brackets an
+// Onyx conversion.
 type ingestSource struct {
-	finish func(dir string) error
-	name   string
-	stage  func(ctx context.Context, dir string) error
+	converting func(active bool)
+	finish     func(dir string) error
+	name       string
+	stage      func(ctx context.Context, dir string) error
 }
 
 // songFetch writes a remote or server library's song archive to dst.
@@ -119,7 +121,7 @@ func (s *Service) archiveIngested(ctx context.Context, settings *model.Settings,
 // convertPackage replaces dir's contents with an Onyx-converted song unless it already holds a Clone
 // Hero chart. Each source is staged into its own dir, so its largest file is the package; readmes
 // and art sit beside it.
-func (s *Service) convertPackage(ctx context.Context, dir string) error {
+func (s *Service) convertPackage(ctx context.Context, dir string, converting func(active bool)) error {
 	if hasChart(dir) {
 		return nil
 	}
@@ -143,6 +145,11 @@ func (s *Service) convertPackage(ctx context.Context, dir string) error {
 	defer os.RemoveAll(converted)
 
 	s.logger.Info().Str("file", filepath.Base(sourceFile)).Msg("Converting song with Onyx")
+
+	if converting != nil {
+		converting(true)
+		defer converting(false)
+	}
 
 	if err = onyx.Convert(ctx, onyxPath, sourceFile, converted); err != nil {
 		return fmt.Errorf("onyx conversion: %w", err)
@@ -209,6 +216,7 @@ func (s *Service) deliverSongs(ctx context.Context, settings *model.Settings, li
 	result := &model.IngestResult{Added: len(delivered) - len(archived), Failed: failed}
 	for _, song := range archived {
 		result.Archived = append(result.Archived, fmt.Sprintf("%s - %s: %s", song.Artist, song.Name, song.MoveReason))
+		result.ArchivedReasons = append(result.ArchivedReasons, song.MoveReason)
 	}
 
 	if len(delivered) == 0 && len(errs) > 0 {
@@ -295,8 +303,17 @@ func (s *Service) ingest(ctx context.Context, library *model.Library, to deliver
 		// One folder per source, or two songs would extract over each other.
 		dir := filepath.Join(tempDir, strconv.Itoa(i))
 		if err = s.stageSource(ctx, source, dir, to != deliverUploadRaw); err != nil {
-			s.logger.Error().Err(err).Str("source", source.name).Msg("Failed to stage song")
-			stageErrs = append(stageErrs, fmt.Errorf("%s: %w", source.name, err))
+			// Cancelling fails every source left; that's not worth logging.
+			if ctx.Err() == nil {
+				s.logger.Error().Err(err).Str("source", source.name).Msg("Failed to stage song")
+			}
+
+			// A lone source's caller already knows which song it is, so only a batch names it.
+			if len(sources) > 1 {
+				err = fmt.Errorf("%s: %w", source.name, err)
+			}
+
+			stageErrs = append(stageErrs, err)
 			failed = append(failed, source.name)
 
 			_ = os.RemoveAll(dir)
@@ -416,7 +433,7 @@ func (s *Service) stageSource(ctx context.Context, source ingestSource, dir stri
 		return nil
 	}
 
-	if err := s.convertPackage(ctx, dir); err != nil {
+	if err := s.convertPackage(ctx, dir, source.converting); err != nil {
 		return err
 	}
 

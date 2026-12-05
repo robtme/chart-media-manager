@@ -73,28 +73,33 @@ func TestShrinkAlbumArt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, tt := range []struct {
+	tests := []struct {
+		name         string
 		path         string
 		shrunk       bool
 		wantW, wantH int
 	}{
-		{path: big, shrunk: true, wantW: 512, wantH: 256},
-		{path: small, wantW: 100, wantH: 100},
-	} {
-		shrunk, err := shrinkAlbumArt(tt.path, 512)
-		if err != nil || shrunk != tt.shrunk {
-			t.Fatalf("shrinkAlbumArt(%s) = %v, %v; want %v", tt.path, shrunk, err, tt.shrunk)
-		}
+		{name: "large art shrinks", path: big, shrunk: true, wantW: 512, wantH: 256},
+		{name: "small art is kept", path: small, wantW: 100, wantH: 100},
+	}
 
-		data, err := os.ReadFile(tt.path)
-		if err != nil {
-			t.Fatal(err)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			shrunk, err := shrinkAlbumArt(tt.path, 512)
+			if err != nil || shrunk != tt.shrunk {
+				t.Fatalf("shrinkAlbumArt(%s) = %v, %v; want %v", tt.path, shrunk, err, tt.shrunk)
+			}
 
-		config, format, err := image.DecodeConfig(bytes.NewReader(data))
-		if err != nil || format != "png" || config.Width != tt.wantW || config.Height != tt.wantH {
-			t.Errorf("%s is %s %dx%d (%v), want png %dx%d", tt.path, format, config.Width, config.Height, err, tt.wantW, tt.wantH)
-		}
+			data, err := os.ReadFile(tt.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			config, format, err := image.DecodeConfig(bytes.NewReader(data))
+			if err != nil || format != "png" || config.Width != tt.wantW || config.Height != tt.wantH {
+				t.Errorf("%s is %s %dx%d (%v), want png %dx%d", tt.path, format, config.Width, config.Height, err, tt.wantW, tt.wantH)
+			}
+		})
 	}
 
 	if info, err := os.Stat(big); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o644) {

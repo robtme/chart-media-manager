@@ -101,7 +101,7 @@ func TestDownloadWithConfirm(t *testing.T) {
 	})
 }
 
-func TestExtractConfirmToken(t *testing.T) {
+func TestConfirmTokenPattern(t *testing.T) {
 	tests := []struct {
 		name string
 		body []byte
@@ -114,8 +114,13 @@ func TestExtractConfirmToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := extractConfirmToken(tt.body); got != tt.want {
-				t.Errorf("extractConfirmToken(%q) = %v, want %v", string(tt.body), got, tt.want)
+			var got string
+			if m := confirmTokenPattern.FindSubmatch(tt.body); m != nil {
+				got = string(m[1])
+			}
+
+			if got != tt.want {
+				t.Errorf("confirmTokenPattern on %q = %v, want %v", string(tt.body), got, tt.want)
 			}
 		})
 	}

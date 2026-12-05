@@ -44,23 +44,17 @@ export class Blocklist {
 
 /**
  * BlocklistEntry is a chart cleanup archived as broken. It outlives the archived copy, so searches keep
- * hiding the chart after the archive is deleted.
+ * hiding the chart after the archive is deleted. Key is the normalized artist, name and charter, matched
+ * as search matches duplicates; ServerID is the connected server that blocklisted it, or empty for this
+ * device, and is never stored.
  */
 export class BlocklistEntry {
     "createdAt": string;
-
-    /**
-     * Key is the normalized artist, name and charter, matched as search matches duplicates.
-     */
     "key": string;
     "artist": string;
     "name": string;
     "charter": string;
     "reason": string;
-
-    /**
-     * ServerID is the connected server that blocklisted it, or empty for this device. Never stored.
-     */
     "serverID"?: string;
 
     /** Creates a new BlocklistEntry instance. */
@@ -97,18 +91,12 @@ export class BlocklistEntry {
 }
 
 /**
- * DashboardStats summarizes every library for the dashboard.
+ * DashboardStats summarizes every library for the dashboard. SongsByLibrary counts each library's active
+ * songs (a remote or server library counts its whole catalog, downloaded or not) and RecentSongs are the
+ * newest active songs across every library, newest first.
  */
 export class DashboardStats {
-    /**
-     * SongsByLibrary counts each library's active songs; a remote or server library counts its whole
-     * catalog, downloaded or not.
-     */
     "songsByLibrary": { [_ in string]?: number };
-
-    /**
-     * RecentSongs are the most recently added active songs across every library, newest first.
-     */
     "recentSongs": (Song | null)[];
     "totalSongs": number;
     "archivedSongs": number;
@@ -176,6 +164,7 @@ export class DownloadJob {
      */
     "libraryID": string;
     "source": Source;
+    "size": number;
 
     /** Creates a new DownloadJob instance. */
     constructor($$source: Partial<DownloadJob> = {}) {
@@ -199,6 +188,9 @@ export class DownloadJob {
         }
         if (!("source" in $$source)) {
             this["source"] = Source.$zero;
+        }
+        if (!("size" in $$source)) {
+            this["size"] = 0;
         }
 
         Object.assign(this, $$source);
@@ -233,6 +225,7 @@ export enum DownloadStatus {
      */
     DownloadStatusCleanedUp = "cleaned_up",
     DownloadStatusCompleted = "completed",
+    DownloadStatusConverting = "converting",
     DownloadStatusFailed = "failed",
     DownloadStatusInProgress = "in_progress",
     DownloadStatusManual = "manual",
@@ -254,10 +247,12 @@ export enum DuplicateKind {
 
 /**
  * IngestResult reports what adding songs to a library did. Added counts the new songs that stayed in
- * the library; Archived describes each one its cleanup rules archived on arrival ("Artist - Name: reason").
+ * the library; Archived describes each one its cleanup rules archived on arrival ("Artist - Name: reason"),
+ * and ArchivedReasons holds just the reasons, in the same order.
  */
 export class IngestResult {
     "archived": string[];
+    "archivedReasons": string[];
     "failed": string[];
     "added": number;
 
@@ -265,6 +260,9 @@ export class IngestResult {
     constructor($$source: Partial<IngestResult> = {}) {
         if (!("archived" in $$source)) {
             this["archived"] = [];
+        }
+        if (!("archivedReasons" in $$source)) {
+            this["archivedReasons"] = [];
         }
         if (!("failed" in $$source)) {
             this["failed"] = [];
@@ -282,12 +280,16 @@ export class IngestResult {
     static createFrom($$source: any = {}): IngestResult {
         const $$createField0_0 = $$createType3;
         const $$createField1_0 = $$createType3;
+        const $$createField2_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("archived" in $$parsedSource) {
             $$parsedSource["archived"] = $$createField0_0($$parsedSource["archived"]);
         }
+        if ("archivedReasons" in $$parsedSource) {
+            $$parsedSource["archivedReasons"] = $$createField1_0($$parsedSource["archivedReasons"]);
+        }
         if ("failed" in $$parsedSource) {
-            $$parsedSource["failed"] = $$createField1_0($$parsedSource["failed"]);
+            $$parsedSource["failed"] = $$createField2_0($$parsedSource["failed"]);
         }
         return new IngestResult($$parsedSource as Partial<IngestResult>);
     }
@@ -560,12 +562,10 @@ export class Log {
 }
 
 /**
- * LogFilter narrows a log query.
+ * LogFilter narrows a log query. Limit caps how many of the newest lines are returned; zero uses the
+ * default.
  */
 export class LogFilter {
-    /**
-     * Limit caps how many of the newest lines are returned; zero uses the default.
-     */
     "limit"?: number;
     "timeAfter"?: string | null;
     "timeBefore"?: string | null;

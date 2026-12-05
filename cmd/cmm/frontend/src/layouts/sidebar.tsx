@@ -173,7 +173,8 @@ export const Sidebar: FC<{ collapsed?: boolean; onCreate: () => void; onToggleCo
     onCreate,
     onToggleCollapsed,
 }) => {
-    const { libraries, servers } = useAppContext()
+    const { libraries, librariesLoaded, servers } = useAppContext()
+    const needsLibrary = librariesLoaded && libraries.length === 0
     const { pathname } = useLocation()
 
     const groups = groupLibraries(libraries, servers)
@@ -260,6 +261,15 @@ export const Sidebar: FC<{ collapsed?: boolean; onCreate: () => void; onToggleCo
                                 }
                                 label="Add library"
                                 onClick={onCreate}
+                                trailing={
+                                    needsLibrary && (
+                                        <span
+                                            className={`rounded-full bg-sky-600 px-1.5 text-[0.625rem] font-semibold leading-4 text-white ${fadeClass(collapsed)}`}
+                                        >
+                                            Start here
+                                        </span>
+                                    )
+                                }
                             />
                         </li>
                     </ul>

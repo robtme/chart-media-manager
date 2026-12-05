@@ -41,7 +41,7 @@ func (e manualDownloadRequiredError) Error() string {
 }
 
 // downloadFromChorus downloads a chart from Chorus's mirror and extracts it into destDir.
-func (s *Service) downloadFromChorus(ctx context.Context, downloadURL string, destDir string) error {
+func downloadFromChorus(ctx context.Context, client *http.Client, downloadURL string, destDir string) error {
 	if err := os.MkdirAll(destDir, archive.DirMode); err != nil {
 		return fmt.Errorf("create destination directory: %w", err)
 	}
@@ -53,7 +53,7 @@ func (s *Service) downloadFromChorus(ctx context.Context, downloadURL string, de
 	}
 	defer os.Remove(file.Name())
 
-	isHTML, err := httpclient.GetFile(ctx, s.httpClient, downloadURL, file)
+	isHTML, err := httpclient.GetFile(ctx, client, downloadURL, file)
 	if closeErr := file.Close(); err == nil && closeErr != nil {
 		err = fmt.Errorf("close download: %w", closeErr)
 	}
@@ -105,9 +105,9 @@ func downloadFile(ctx context.Context, client *http.Client, link string, title s
 // downloadFromHost downloads a song from the file host link points at into destDir. Anything that
 // can't be extracted (such as an RB3 package for Onyx) is saved whole, as title when the host names no
 // file.
-func (s *Service) downloadFromHost(ctx context.Context, link string, title string, destDir string) error {
+func downloadFromHost(ctx context.Context, client *http.Client, link string, title string, destDir string) error {
 	// Links from song.ini and remote origins skip the cleaning a RhythmVerse search gives its results.
-	link, err := resolveDownloadURL(ctx, s.hostClient, rhythmverse.CleanURL(link))
+	link, err := resolveDownloadURL(ctx, client, rhythmverse.CleanURL(link))
 	if err != nil {
 		return err
 	}
@@ -127,15 +127,15 @@ func (s *Service) downloadFromHost(ctx context.Context, link string, title strin
 	// A Drive or MEGA link can be a folder, which arrives as its files.
 	switch downloadHost(link) {
 	case hostGoogleDrive:
-		if err = gdrive.Download(ctx, s.hostClient, link, tempDir, title); err != nil {
+		if err = gdrive.Download(ctx, client, link, tempDir, title); err != nil {
 			return fmt.Errorf("download from gdrive: %w", err)
 		}
 	case hostMega:
-		if err = mega.Download(ctx, s.hostClient, link, tempDir); err != nil {
+		if err = mega.Download(ctx, client, link, tempDir); err != nil {
 			return fmt.Errorf("download from mega: %w", err)
 		}
 	default:
-		if err = downloadFile(ctx, s.hostClient, link, title, tempDir); err != nil {
+		if err = downloadFile(ctx, client, link, title, tempDir); err != nil {
 			return err
 		}
 	}

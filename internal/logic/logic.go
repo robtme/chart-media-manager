@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	cache "github.com/Code-Hex/go-generics-cache"
+	"github.com/Code-Hex/go-generics-cache/policy/lru"
 	"github.com/robtme/chart-media-manager/internal/domain"
 	"github.com/robtme/chart-media-manager/pkg/httpclient"
 	"github.com/robtme/chart-media-manager/pkg/model"
@@ -56,9 +58,8 @@ type Service struct {
 	syncMu      sync.Mutex
 
 	// manifestCache holds each remote library's last-fetched catalog keyed by library id, revalidated
-	// against the remote's ETag so an unchanged catalog isn't re-downloaded. Guarded by manifestMu.
-	manifestCache map[string]cachedManifest
-	manifestMu    sync.Mutex
+	// against the remote's ETag so an unchanged catalog isn't re-downloaded.
+	manifestCache *cache.Cache[string, cachedManifest]
 
 	// serverSongs holds server libraries' active songs (serverID -> libraryID -> songs) so listing one or
 	// flagging search duplicates against it doesn't refetch the whole library on every call.
@@ -66,10 +67,7 @@ type Service struct {
 	// serverLibraries holds each connected server's own libraries from its last refresh (serverID ->
 	// the library's ID there -> library), so a server library's row carries the server's settings.
 	serverLibraries map[string]map[string]*model.Library
-	// serverBlocklists holds each connected server's blocklist for searches, refetched after
-	// serverBlocklistTTL.
-	serverBlocklists map[string]cachedBlocklist
-	// serverMu guards the three caches above, so dropping a server or library clears them together.
+	// serverMu guards the two caches above, so dropping a server or library clears them together.
 	serverMu sync.Mutex
 
 	// serverLibSyncMu serializes SyncServerLibraries so concurrent refreshes can't create duplicate
@@ -77,15 +75,15 @@ type Service struct {
 	serverLibSyncMu sync.Mutex
 
 	// catalogs caches each remote/server library's last count so the dashboard answers at once;
-	// catalogRecounts holds in-flight recounts, closed when done. Guarded by catalogMu.
-	catalogs        map[string]catalogSummary
-	catalogRecounts map[string]chan struct{}
-	catalogMu       sync.Mutex
+	// catalogRecounts holds in-flight recounts (libraryID -> chan struct{}), closed when done.
+	catalogs        *cache.Cache[string, catalogSummary]
+	catalogRecounts sync.Map
 
-	// searchCache holds sources' recent search responses by request; see searchCached. Guarded by
-	// searchCacheMu.
-	searchCache   map[string]cachedResponse
-	searchCacheMu sync.Mutex
+	// searchCache holds sources' recent search responses by request; see searchCached.
+	searchCache *cache.Cache[string, any]
+	// serverBlocklists holds each connected server's blocklist for searches, refetched after
+	// serverBlocklistTTL.
+	serverBlocklists *cache.Cache[string, []*model.BlocklistEntry]
 
 	// downloadJobs and downloadWorkers (running workers) are guarded by downloadMu.
 	downloadJobs    []*model.DownloadJob
@@ -106,13 +104,12 @@ type Service struct {
 	// re-index's rewrite of every row can't drop a song indexed while it scanned.
 	indexLocks sync.Map
 
-	// latest caches the first page of the newest charts, loaded from latestPath on first use;
-	// latestLoaded records that load, and latestMu guards both. latestFetchMu runs fetches one at a time,
-	// and latestRefreshing keeps background refreshes to one at a time.
-	latest           *latestCharts
+	// latest caches the first page of the newest charts, loaded from latestPath by latestLoad on first
+	// use. latestFetchMu runs fetches one at a time, and latestRefreshing keeps background refreshes to
+	// one at a time.
+	latest           atomic.Pointer[latestCharts]
+	latestLoad       sync.Once
 	latestPath       string
-	latestLoaded     bool
-	latestMu         sync.Mutex
 	latestFetchMu    sync.Mutex
 	latestRefreshing atomic.Bool
 
@@ -139,21 +136,18 @@ func New(logger zerolog.Logger, db domain.Database, logPath string, version stri
 		logger:           logger.With().Str("layer", "logic").Logger(),
 		logPath:          logPath,
 		syncCancels:      make(map[string]context.CancelFunc),
-		manifestCache:    make(map[string]cachedManifest),
+		manifestCache:    cache.NewContext[string, cachedManifest](ctx),
 		latestPath:       cachePath("latest-charts.json"),
 		artDir:           cachePath("art"),
 		serverSongs:      make(map[string]map[string][]*model.Song),
 		serverLibraries:  make(map[string]map[string]*model.Library),
-		serverBlocklists: make(map[string]cachedBlocklist),
-		catalogs:         make(map[string]catalogSummary),
-		catalogRecounts:  make(map[string]chan struct{}),
-		searchCache:      make(map[string]cachedResponse),
+		serverBlocklists: cache.NewContext[string, []*model.BlocklistEntry](ctx),
+		catalogs:         cache.NewContext[string, catalogSummary](ctx),
+		searchCache:      cache.NewContext(ctx, cache.AsLRU[string, any](lru.WithCapacity(searchCacheSize))),
 		version:          version,
 
 		hostClient: publicHTTPSClient(errOriginRedirect),
 		httpClient: httpclient.New(),
-
-		downloadJobs: []*model.DownloadJob{},
 	}
 
 	settings, err := service.GetSettings(ctx)
@@ -187,24 +181,20 @@ func (s *Service) ResetDatabase() error {
 		}
 	}
 
-	s.manifestMu.Lock()
-	clear(s.manifestCache)
-	s.manifestMu.Unlock()
+	clearCache(s.manifestCache)
+	clearCache(s.serverBlocklists)
 
 	s.serverMu.Lock()
 	clear(s.serverSongs)
-	clear(s.serverBlocklists)
 	clear(s.serverLibraries)
 	s.serverMu.Unlock()
 
-	s.catalogMu.Lock()
-	clear(s.catalogs)
-	s.catalogMu.Unlock()
+	clearCache(s.catalogs)
 
 	// Running jobs finish on their own.
 	s.downloadMu.Lock()
 	s.downloadJobs = slices.DeleteFunc(s.downloadJobs, func(job *model.DownloadJob) bool {
-		return job.Status != model.DownloadStatusInProgress
+		return job.Finished() || job.Status == model.DownloadStatusPending
 	})
 	s.downloadMu.Unlock()
 	s.downloadsChanged()
@@ -234,16 +224,19 @@ func (s *Service) Shutdown() error {
 	}
 }
 
+// clearCache empties c, which go-generics-cache has no call for.
+func clearCache[K comparable, V any](c *cache.Cache[K, V]) {
+	for _, key := range c.Keys() {
+		c.Delete(key)
+	}
+}
+
 // forgetLibrary drops everything cached about a library that's gone or stopped being a server's. The
 // forget methods are the only way caches are dropped, so no deletion or write forgets one of them.
 func (s *Service) forgetLibrary(library *model.Library) {
-	s.manifestMu.Lock()
-	delete(s.manifestCache, library.ID)
-	s.manifestMu.Unlock()
+	s.manifestCache.Delete(library.ID)
 
-	s.catalogMu.Lock()
-	delete(s.catalogs, library.ID)
-	s.catalogMu.Unlock()
+	s.catalogs.Delete(library.ID)
 
 	s.serverMu.Lock()
 	delete(s.serverSongs[library.ServerID], library.ID)
@@ -265,6 +258,7 @@ func (s *Service) forgetServer(serverID string) {
 func (s *Service) forgetServerSongs(serverID string) {
 	s.serverMu.Lock()
 	delete(s.serverSongs, serverID)
-	delete(s.serverBlocklists, serverID)
 	s.serverMu.Unlock()
+
+	s.serverBlocklists.Delete(serverID)
 }

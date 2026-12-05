@@ -17,13 +17,13 @@ type NoteCount struct {
 	Difficulty string `json:"difficulty"`
 }
 
-// NotesData represents the notes data of a song.
+// NotesData is a chart's note counts and per-difficulty hashes.
 type NotesData struct {
 	NoteCounts  []NoteCount `json:"noteCounts"`
 	TrackHashes []TrackHash `json:"trackHashes"`
 }
 
-// SearchRequest represents a Chorus search request.
+// SearchRequest is a Chorus search.
 type SearchRequest struct {
 	Album      SearchValue `json:"album"`
 	Artist     SearchValue `json:"artist"`
@@ -38,38 +38,37 @@ type SearchRequest struct {
 	Year       SearchValue `json:"year"`
 }
 
-// SearchResponse represents a Chorus search response.
+// SearchResponse is the reply to a Chorus search.
 type SearchResponse struct {
 	Data  []*Song `json:"data"`
 	Found int     `json:"found"`
 }
 
-// SearchValue represents a search value with options. Exclude is never set, but the API expects it.
+// SearchValue is one search field. Exclude is never set, but the API expects it.
 type SearchValue struct {
 	Value   string `json:"value"`
 	Exact   bool   `json:"exact"`
 	Exclude bool   `json:"exclude"`
 }
 
-// Song represents a song on Chorus.
+// Song is a Chorus chart. AlbumArtMD5 names its album art on the files host (empty when it has none),
+// DriveFileID is the charter's own copy on Google Drive and DriveChartIsPack marks one shared with other
+// charts, which isn't worth downloading for one song. ModifiedTime is the last upload as RFC 3339 and
+// SongLength is milliseconds.
 type Song struct {
-	Album string `json:"album"`
-	// AlbumArtMD5 names the chart's album art on the files host; empty when it has none.
-	AlbumArtMD5 string `json:"albumArtMd5"`
-	Artist      string `json:"artist"`
-	Charter     string `json:"charter"`
-	ChartID     int    `json:"chartId"`
-	// DriveFileID is the charter's own copy on Google Drive; DriveChartIsPack marks one shared with other
-	// charts (a pack), which isn't worth downloading for one song.
-	DriveChartIsPack bool   `json:"driveChartIsPack"`
-	DriveFileID      string `json:"driveFileId"`
-	MD5              string `json:"md5"`
-	// ModifiedTime is when the chart was last uploaded, as RFC 3339.
-	ModifiedTime string    `json:"modifiedTime"`
-	Name         string    `json:"name"`
-	NotesData    NotesData `json:"notesData"`
-	Ordering     int       `json:"ordering"`
-	SongLength   int       `json:"song_length"` // SongLength is in milliseconds.
+	Album            string    `json:"album"`
+	AlbumArtMD5      string    `json:"albumArtMd5"`
+	Artist           string    `json:"artist"`
+	Charter          string    `json:"charter"`
+	ChartID          int       `json:"chartId"`
+	DriveChartIsPack bool      `json:"driveChartIsPack"`
+	DriveFileID      string    `json:"driveFileId"`
+	MD5              string    `json:"md5"`
+	ModifiedTime     string    `json:"modifiedTime"`
+	Name             string    `json:"name"`
+	NotesData        NotesData `json:"notesData"`
+	Ordering         int       `json:"ordering"`
+	SongLength       int       `json:"song_length"`
 }
 
 // AlbumArtURL returns the song's album art, or "" when it has none.

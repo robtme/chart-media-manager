@@ -56,6 +56,7 @@ const useThrottledProgress = () => {
 export const AppProvider: FC<{ children: ReactNode }> = ({ children }) => {
     const toast = useToast()
     const [libraries, setLibraries] = useState<model.Library[]>([])
+    const [librariesLoaded, setLibrariesLoaded] = useState(false)
     const [iconNames, setIconNames] = useState<Record<string, string>>({})
     const [servers, setServers] = useState<model.Server[]>([])
     const [serversLoaded, setServersLoaded] = useState(false)
@@ -141,7 +142,10 @@ export const AppProvider: FC<{ children: ReactNode }> = ({ children }) => {
     const refreshLibraries = useCallback(async () => {
         await librariesCall.run(FindLibraries, {
             failure: 'Failed to load libraries',
-            onResult: (libs) => setLibraries(items(libs)),
+            onResult: (libs) => {
+                setLibraries(items(libs))
+                setLibrariesLoaded(true)
+            },
         })
     }, [librariesCall])
 
@@ -181,6 +185,7 @@ export const AppProvider: FC<{ children: ReactNode }> = ({ children }) => {
             difficultyProgress,
             iconNames,
             libraries,
+            librariesLoaded,
             onyxStatus,
             refreshLibraries,
             refreshServers,
@@ -198,6 +203,7 @@ export const AppProvider: FC<{ children: ReactNode }> = ({ children }) => {
             difficultyProgress,
             iconNames,
             libraries,
+            librariesLoaded,
             onyxStatus,
             refreshLibraries,
             refreshServers,

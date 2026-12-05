@@ -1,6 +1,10 @@
 package logic
 
 import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -252,6 +256,40 @@ func TestDownloadSong(t *testing.T) {
 	}
 }
 
+// A job's size is every byte its download read, summed across reads.
+func TestFetchSong(t *testing.T) {
+	tests := []struct {
+		name string
+		body []byte
+	}{
+		{name: "one read", body: []byte("this is not a zip file but it is long enough to pass the check")},
+		{name: "many reads", body: bytes.Repeat([]byte("song bytes "), 10_000)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write(tt.body)
+			}))
+			defer server.Close()
+
+			s := &Service{hostClient: server.Client(), httpClient: server.Client()}
+			job := &model.DownloadJob{
+				Result: model.SearchResult{DownloadURL: server.URL, Title: "archive.bin"},
+				Source: model.SourceRhythmVerse,
+			}
+
+			if err := s.fetchSong(context.Background(), job, filepath.Join(t.TempDir(), "song")); err != nil {
+				t.Fatalf("fetchSong: %v", err)
+			}
+
+			if job.Size != int64(len(tt.body)) {
+				t.Errorf("job size = %d, want %d", job.Size, len(tt.body))
+			}
+		})
+	}
+}
+
 func TestPruneFinishedDownloads(t *testing.T) {
 	jobs := []*model.DownloadJob{{ID: "pending", Status: model.DownloadStatusPending}}
 	for i := range maxFinishedDownloads + 5 {
@@ -298,11 +336,12 @@ func TestFindDownloadQueue(t *testing.T) {
 	s.downloadJobs = []*model.DownloadJob{
 		{ID: "pending", Status: model.DownloadStatusPending},
 		{ID: "running", Status: model.DownloadStatusInProgress},
+		{ID: "converting", Status: model.DownloadStatusConverting},
 		{ID: "done", Status: model.DownloadStatusCompleted},
 		{ID: "failed", Status: model.DownloadStatusFailed},
 	}
 
-	want := map[string]bool{"pending": true, "running": true, "done": false, "failed": false}
+	want := map[string]bool{"pending": true, "running": true, "converting": true, "done": false, "failed": false}
 
 	for _, job := range s.FindDownloadQueue() {
 		if job.Active != want[job.ID] {

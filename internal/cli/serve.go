@@ -6,9 +6,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/robtme/chart-media-manager/internal/http"
@@ -48,7 +46,7 @@ func newServeCMD() *cobra.Command {
 			log.Info().Str("ip", ip).Uint16("port", port).Msg("Starting server")
 			fmt.Fprintf(cmd.OutOrStdout(), "Starting server on %s\n", http.AddressURL(address, ""))
 
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			ctx, stop := context.WithCancel(cmd.Context())
 			defer stop()
 
 			serveErr := make(chan error, 1)
@@ -60,7 +58,6 @@ func newServeCMD() *cobra.Command {
 			}()
 
 			<-ctx.Done()
-			stop() // a second signal then kills the process instead of waiting out the drain
 			log.Info().Msg("Shutting down...")
 
 			const shutdownTimeout = 60 * time.Second

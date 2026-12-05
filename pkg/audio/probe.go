@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Info describes the measured properties of an audio file.
+// Info is what Probe measures.
 type Info struct {
 	// BitrateKBPS is the (average) bitrate in kilobits per second.
 	BitrateKBPS int

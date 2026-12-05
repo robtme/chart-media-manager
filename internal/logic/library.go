@@ -245,23 +245,12 @@ func absLibraryPaths(library *model.Library) error {
 	return nil
 }
 
-// checkLibraryFolder checks the folder of library can be used: see checkLibraryPath, and for a library
-// that syncs into it, see checkSyncFolder.
+// checkLibraryFolder checks the folder of library can be used: it's writable (created if missing) and no
+// other library than excludeID uses it. A library that syncs into it must also start with no songs there,
+// or a sync would index them as the library's, then delete every one its source doesn't list. An empty
+// path, a server library that isn't synced, passes.
 func (s *Service) checkLibraryFolder(ctx context.Context, library *model.Library, excludeID string) error {
-	if err := s.checkLibraryPath(ctx, library.Path, excludeID); err != nil {
-		return err
-	}
-
-	if library.WithCapabilities().Capabilities.Sync {
-		return checkSyncFolder(library.Path)
-	}
-
-	return nil
-}
-
-// checkLibraryPath checks a library folder can be used: it's writable (created if missing) and no other
-// library than excludeID uses it. An empty path, a server library that isn't synced, passes.
-func (s *Service) checkLibraryPath(ctx context.Context, path string, excludeID string) error {
+	path := library.Path
 	if path == "" {
 		return nil
 	}
@@ -279,13 +268,7 @@ func (s *Service) checkLibraryPath(ctx context.Context, path string, excludeID s
 		return model.ErrLibraryPathInUse
 	}
 
-	return nil
-}
-
-// checkSyncFolder refuses a folder that already holds songs as the one a remote or server library syncs
-// into: a sync indexes them as the library's, then deletes every one its source doesn't list.
-func checkSyncFolder(path string) error {
-	if path == "" {
+	if !library.WithCapabilities().Capabilities.Sync {
 		return nil
 	}
 
@@ -357,6 +340,7 @@ func (s *Service) isPathInUse(ctx context.Context, path string, excludeID string
 		return false, err
 	}
 
+	// The loop skips other libraries' unresolvable paths, so this one must resolve first.
 	if _, err = absClean(path); err != nil {
 		return false, err
 	}

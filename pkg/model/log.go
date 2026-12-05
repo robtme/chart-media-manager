@@ -17,9 +17,9 @@ type Log struct {
 	Message string            `json:"message"`
 }
 
-// LogFilter narrows a log query.
+// LogFilter narrows a log query. Limit caps how many of the newest lines are returned; zero uses the
+// default.
 type LogFilter struct {
-	// Limit caps how many of the newest lines are returned; zero uses the default.
 	Limit int `json:"limit,omitempty"`
 
 	TimeAfter  *time.Time `json:"timeAfter,omitempty" ts_type:"string"`

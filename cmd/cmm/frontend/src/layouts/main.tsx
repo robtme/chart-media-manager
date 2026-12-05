@@ -6,6 +6,7 @@ import { useLocation } from 'react-router-dom'
 import { OnyxBanner } from '@components/common/onyx-banner'
 import { ToastBanner } from '@components/common/toast-banner'
 import { VersionCheck } from '@components/common/version-check'
+import { WelcomeCard } from '@components/common/welcome-card'
 import CreateLibraryModal from '@components/forms/create-library'
 import { load, save } from '@utils/storage'
 
@@ -122,6 +123,9 @@ const MainLayout: FC<{ children: ReactNode }> = ({ children }) => {
                     {/* Capped and centred so pages don't stretch edge to edge on large displays. */}
                     <div className="animate-fade-in-up mx-auto flex w-full max-w-7xl flex-1 flex-col" ref={pageRef}>
                         <OnyxBanner />
+                        {(pathname === '/' || pathname === '/chorus') && (
+                            <WelcomeCard onCreate={() => setCreateModalOpen(true)} />
+                        )}
                         <PageTitle />
                         <div className="flex-1">{children}</div>
                     </div>

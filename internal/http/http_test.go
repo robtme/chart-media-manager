@@ -112,11 +112,7 @@ func TestFindVersion(t *testing.T) {
 	logic := &mockLogic{version: "1.2.3"}
 	server := New(zerolog.Nop(), logic, "")
 
-	req := httptest.NewRequest(http.MethodGet, "/version", http.NoBody)
-	req.Header.Set("Accept", "application/json")
-	rr := httptest.NewRecorder()
-
-	server.router.Adapter().ServeHTTP(rr, req)
+	rr := get(server, "/version")
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body=%q)", rr.Code, rr.Body.String())
 	}

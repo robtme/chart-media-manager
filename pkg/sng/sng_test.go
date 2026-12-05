@@ -1,7 +1,10 @@
 package sng
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/binary"
+	"io"
 	"reflect"
 	"testing"
 )
@@ -130,20 +133,63 @@ func TestDecode(t *testing.T) {
 		return append(b, make([]byte, 12)...)
 	}
 
+	// The archive claims to be huge, so only maxSectionSize turns the count away; make() would panic.
+	countBeyondSectionCap := func() []byte {
+		b := header()
+		b = le.AppendUint64(b, 0)     // Metadata section length.
+		b = le.AppendUint64(b, 0)     // Metadata count.
+		b = le.AppendUint64(b, 1<<60) // File index section length.
+		b = le.AppendUint64(b, 1<<50) // File count.
+
+		return b
+	}
+
+	// Each value fits the per-string cap, but together they pass maxSectionSize.
+	metadataBeyondSectionCap := func() []byte {
+		b := header()
+		b = le.AppendUint64(b, 0) // Metadata section length.
+		b = le.AppendUint64(b, 2) // Metadata count.
+
+		for _, key := range []byte("ab") {
+			b = le.AppendUint32(b, 1)
+			b = append(b, key)
+			b = le.AppendUint32(b, 9<<20)
+			b = append(b, make([]byte, 9<<20)...)
+		}
+
+		// An empty index and data section, so only the metadata cap can fail it.
+		b = le.AppendUint64(b, 0)
+		b = le.AppendUint64(b, 0)
+
+		return le.AppendUint64(b, 0)
+	}
+
+	longData := bytes.Repeat([]byte("0123456789abcdef"), 40)
+
 	tests := []struct {
-		want *SNG
-		name string
-		body []byte
+		name     string
+		body     []byte
+		size     int64
+		wantOK   bool
+		wantMeta map[string]string
+		wantData string
 	}{
 		{
 			// Built to spec (the contents index is an absolute offset from the start of the body), as
 			// Decode consumes real .sng files from Chorus.
-			name: "valid",
-			body: buildValidSNG("notes.chart", []byte("[Song]\n"), map[string]string{"name": "Test Song"}),
-			want: &SNG{
-				Metadata: map[string]string{"name": "Test Song"},
-				Files:    []File{{Name: "notes.chart", Data: []byte("[Song]\n")}},
-			},
+			name:     "valid",
+			body:     buildValidSNG("notes.chart", []byte("[Song]\n"), map[string]string{"name": "Test Song"}),
+			wantOK:   true,
+			wantMeta: map[string]string{"name": "Test Song"},
+			wantData: "[Song]\n",
+		},
+		// Longer than 256 bytes so the position byte of the mask wraps.
+		{
+			name:     "valid long file",
+			body:     buildValidSNG("notes.chart", longData, nil),
+			wantOK:   true,
+			wantMeta: map[string]string{},
+			wantData: string(longData),
 		},
 		// Attacker-controlled length, count and index fields must be rejected with an error rather than
 		// a panic (makeslice, huge allocation, or negative slice index): these bodies arrive from
@@ -153,6 +199,8 @@ func TestDecode(t *testing.T) {
 		{name: "huge file count", body: hugeFileCount()},
 		{name: "file count beyond the index length", body: countBeyondIndexLength()},
 		{name: "metadata count beyond the data", body: metadataCountBeyondData()},
+		{name: "metadata beyond the section cap", body: metadataBeyondSectionCap()},
+		{name: "file count beyond the section cap", body: countBeyondSectionCap(), size: 1 << 60},
 		{name: "overflowing contents index", body: overflowContentsIndex()},
 		{name: "overlapping entries", body: overlappingEntries(4)},
 		// A length that wraps negative as int64 would otherwise lift the overlap cap.
@@ -167,8 +215,8 @@ func TestDecode(t *testing.T) {
 				}
 			}()
 
-			decoded, err := Decode(tt.body)
-			if tt.want == nil {
+			decoded, err := Decode(bytes.NewReader(tt.body), cmp.Or(tt.size, int64(len(tt.body))))
+			if !tt.wantOK {
 				if err == nil {
 					t.Errorf("Decode() expected error for %s, got nil", tt.name)
 				}
@@ -180,8 +228,21 @@ func TestDecode(t *testing.T) {
 				t.Fatalf("Decode() error = %v", err)
 			}
 
-			if !reflect.DeepEqual(decoded, tt.want) {
-				t.Errorf("Decode() = %#v, want %#v", decoded, tt.want)
+			if !reflect.DeepEqual(decoded.Metadata, tt.wantMeta) {
+				t.Errorf("Decode() metadata = %#v, want %#v", decoded.Metadata, tt.wantMeta)
+			}
+
+			if len(decoded.Files) != 1 {
+				t.Fatalf("Decode() returned %d files, want 1", len(decoded.Files))
+			}
+
+			got, err := io.ReadAll(decoded.Files[0].Open())
+			if err != nil {
+				t.Fatalf("read file: %v", err)
+			}
+
+			if string(got) != tt.wantData {
+				t.Errorf("file = %q, want %q", got, tt.wantData)
 			}
 		})
 	}

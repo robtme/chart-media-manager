@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/robtme/chart-media-manager/internal/cli"
+	"github.com/robtme/chart-media-manager/pkg/model"
 	"github.com/spf13/cobra"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -120,7 +121,7 @@ func main() {
 		})
 
 		// After New, so the events have somewhere to go; the window picks up the state on load.
-		logicService.StartOnyxInstall(app.emitOnyxStatus)
+		logicService.StartOnyxInstall(func(status model.OnyxStatus) { app.wails.Event.Emit(eventOnyxStatus, status) })
 		logicService.OnDownloadsChanged(func() { app.wails.Event.Emit(eventDownloadQueue) })
 
 		if err := app.initUpdater(version); err != nil {

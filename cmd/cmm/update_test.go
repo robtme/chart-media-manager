@@ -17,22 +17,25 @@ func TestMatchReleaseAsset(t *testing.T) {
 	}
 
 	tests := []struct {
+		name     string
 		platform string
 		appImage string
 		want     int
 	}{
-		{platform: "darwin", want: 2},
-		{platform: "linux", want: 1},
-		{platform: "linux", appImage: "/home/me/cmm.AppImage", want: 4},
-		{platform: "windows", want: 3},
-		{platform: "freebsd", want: -1},
+		{name: "darwin", platform: "darwin", want: 2},
+		{name: "linux", platform: "linux", want: 1},
+		{name: "linux appimage", platform: "linux", appImage: "/home/me/cmm.AppImage", want: 4},
+		{name: "windows", platform: "windows", want: 3},
+		{name: "unsupported", platform: "freebsd", want: -1},
 	}
 
 	for _, tt := range tests {
-		t.Setenv("APPIMAGE", tt.appImage)
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("APPIMAGE", tt.appImage)
 
-		if got := matchReleaseAsset(updater.CheckRequest{Platform: tt.platform}, assets); got != tt.want {
-			t.Errorf("%s (APPIMAGE=%q): got %d, want %d", tt.platform, tt.appImage, got, tt.want)
-		}
+			if got := matchReleaseAsset(updater.CheckRequest{Platform: tt.platform}, assets); got != tt.want {
+				t.Errorf("got %d, want %d", got, tt.want)
+			}
+		})
 	}
 }

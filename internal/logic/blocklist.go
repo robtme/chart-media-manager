@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	cache "github.com/Code-Hex/go-generics-cache"
 	"github.com/robtme/chart-media-manager/internal/domain"
 	"github.com/robtme/chart-media-manager/pkg/model"
 )
@@ -18,12 +19,6 @@ const (
 	serverBlocklistTimeout = 3 * time.Second
 	serverBlocklistTTL     = time.Minute
 )
-
-// cachedBlocklist is a connected server's blocklist as searches last saw it.
-type cachedBlocklist struct {
-	entries []*model.BlocklistEntry
-	fetched time.Time
-}
 
 // DeleteBlocklistEntry lets a chart show in searches again: one this device blocklisted when serverID is
 // empty, or one the given server did.
@@ -121,12 +116,8 @@ func (s *Service) FindBlocklist(ctx context.Context) ([]*model.BlocklistEntry, e
 // cachedServerBlocklist returns a server's blocklist, fetched at most once per serverBlocklistTTL. A failed
 // fetch is cached as empty too, so an unreachable server only delays one search per TTL.
 func (s *Service) cachedServerBlocklist(ctx context.Context, serverID string) []*model.BlocklistEntry {
-	s.serverMu.Lock()
-	cached, ok := s.serverBlocklists[serverID]
-	s.serverMu.Unlock()
-
-	if ok && time.Since(cached.fetched) < serverBlocklistTTL {
-		return cached.entries
+	if entries, ok := s.serverBlocklists.Get(serverID); ok {
+		return entries
 	}
 
 	fetchCtx, cancel := context.WithTimeout(ctx, serverBlocklistTimeout)
@@ -142,9 +133,7 @@ func (s *Service) cachedServerBlocklist(ctx context.Context, serverID string) []
 		s.logger.Debug().Err(err).Str("serverID", serverID).Msg("Server blocklist unavailable; its blocked charts won't be hidden")
 	}
 
-	s.serverMu.Lock()
-	s.serverBlocklists[serverID] = cachedBlocklist{fetched: time.Now(), entries: entries}
-	s.serverMu.Unlock()
+	s.serverBlocklists.Set(serverID, entries, cache.WithExpiration(serverBlocklistTTL))
 
 	return entries
 }

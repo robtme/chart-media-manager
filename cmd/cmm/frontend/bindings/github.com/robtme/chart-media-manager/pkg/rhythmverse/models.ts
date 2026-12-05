@@ -6,7 +6,7 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
- * Album represents a RhythmVerse album.
+ * Album is one result of an album search.
  */
 export class Album {
     "album_art": string;
@@ -46,7 +46,7 @@ export class Album {
 }
 
 /**
- * AlbumArtist represents the artist of a RhythmVerse album.
+ * AlbumArtist is the artist of an Album.
  */
 export class AlbumArtist {
     "name": string;
@@ -70,7 +70,7 @@ export class AlbumArtist {
 }
 
 /**
- * AlbumData represents the data part of a RhythmVerse album search response.
+ * AlbumData is the payload of an AlbumResponse.
  */
 export class AlbumData {
     "albums": Album[];
@@ -98,7 +98,7 @@ export class AlbumData {
 }
 
 /**
- * AlbumResponse represents a RhythmVerse album search response.
+ * AlbumResponse is the reply to an album search.
  */
 export class AlbumResponse {
     "data": AlbumData;

@@ -56,11 +56,7 @@ func (s *Service) ExecuteCleanup(ctx context.Context, libraryIDs []string, clean
 
 	wg.Wait()
 
-	var errs []error
-
-	if localErr != nil {
-		errs = append(errs, localErr)
-	}
+	errs := []error{localErr}
 
 	for i, library := range targets.servers {
 		switch err := serverErrs[i]; {
@@ -333,12 +329,8 @@ func isBetter(settings *model.Settings, candidate *model.Song, candidateArchivab
 
 	candidateMeets, _ := meetsRequirements(candidate, settings.MinRequirements)
 	currentMeets, _ := meetsRequirements(current, settings.MinRequirements)
-	if candidateMeets && !currentMeets {
-		return true
-	}
-
-	if !candidateMeets && currentMeets {
-		return false
+	if candidateMeets != currentMeets {
+		return candidateMeets
 	}
 
 	// Hand-charted difficulties beat generated ones.

@@ -31,42 +31,38 @@ export const Header: FC<HeaderProps> = ({ actions, adding, indexing, library, on
                 </div>
                 <p className="text-xs text-gray-500 dark:text-gray-400">{library.path}</p>
             </div>
-            {library && (
-                <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2">
+                <Button
+                    icon={<ArrowPathIcon aria-hidden="true" className="h-4 w-4" />}
+                    loading={indexing}
+                    onClick={onIndex}
+                    size="sm"
+                >
+                    {indexing ? 'Indexing...' : 'Index'}
+                </Button>
+
+                {can.addSongs && (
                     <Button
-                        icon={
-                            <ArrowPathIcon aria-hidden="true" className={`h-4 w-4 ${indexing ? 'animate-spin' : ''}`} />
-                        }
-                        loading={indexing}
-                        onClick={onIndex}
+                        icon={<PlusIcon aria-hidden="true" className="h-4 w-4" />}
+                        loading={adding}
+                        onClick={onAddSongs}
                         size="sm"
                     >
-                        {indexing ? 'Indexing...' : 'Index'}
+                        {adding ? 'Adding...' : 'Add Songs'}
                     </Button>
+                )}
 
-                    {can.addSongs && (
-                        <Button
-                            icon={<PlusIcon aria-hidden="true" className="h-4 w-4" />}
-                            loading={adding}
-                            onClick={onAddSongs}
-                            size="sm"
-                        >
-                            {adding ? 'Adding...' : 'Add Songs'}
-                        </Button>
-                    )}
+                {shareActions.length > 0 && (
+                    <ActionsMenu
+                        actions={shareActions}
+                        icon={<BoltIcon aria-hidden="true" className="h-4 w-4" />}
+                        label="Share"
+                        variant="success"
+                    />
+                )}
 
-                    {shareActions.length > 0 && (
-                        <ActionsMenu
-                            actions={shareActions}
-                            icon={<BoltIcon aria-hidden="true" className="h-4 w-4" />}
-                            label="Share"
-                            variant="success"
-                        />
-                    )}
-
-                    <ActionsMenu actions={actions} />
-                </div>
-            )}
+                <ActionsMenu actions={actions} />
+            </div>
         </div>
     )
 }

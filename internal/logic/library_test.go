@@ -180,7 +180,7 @@ func TestUpdateLibrary(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		s.manifestCache[remote.ID] = cachedManifest{etag: "v1"}
+		s.manifestCache.Set(remote.ID, cachedManifest{etag: "v1"})
 
 		update := *remote
 		update.URL = "https://example.com/b.json"
@@ -189,7 +189,7 @@ func TestUpdateLibrary(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, cached := s.manifestCache[remote.ID]; cached {
+		if s.manifestCache.Contains(remote.ID) {
 			t.Error("the old link's cached catalog survived the URL change")
 		}
 	})
@@ -197,22 +197,21 @@ func TestUpdateLibrary(t *testing.T) {
 
 // A remote or server library can't take a folder that already holds songs as the one it syncs into: a
 // sync would delete every one its source doesn't list. The folder it already syncs into, and a local
-// library's, are left alone.
+// library's, are left alone. update saves an existing library, whose folder holds a song, instead of
+// creating one; samePath keeps an updated library's folder, otherwise it moves to a new one; songs puts a
+// song in the new folder first.
 func TestCheckSyncFolder(t *testing.T) {
 	const ini = "[song]\nname = Wall\nartist = Good Kid\n"
 
 	ctx := context.Background()
 
 	tests := []struct {
-		wantErr error
-		name    string
-		libType model.LibraryType
-		// update saves an existing library, whose folder holds a song, instead of creating one.
-		update bool
-		// samePath keeps an updated library's folder; otherwise it moves to a new one.
+		name     string
+		wantErr  error
+		libType  model.LibraryType
+		update   bool
 		samePath bool
-		// songs puts a song in the new folder first.
-		songs bool
+		songs    bool
 	}{
 		{name: "remote created in a folder with songs", libType: model.LibraryRemote, songs: true, wantErr: model.ErrLibraryPathHasSongs},
 		{name: "remote created in an empty folder", libType: model.LibraryRemote},

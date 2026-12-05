@@ -135,8 +135,8 @@ func downloadWithConfirm(ctx context.Context, client *http.Client, downloadURL s
 			return false, errQuotaExceeded
 		}
 
-		confirmToken := extractConfirmToken(body)
-		if confirmToken == "" {
+		m := confirmTokenPattern.FindSubmatch(body)
+		if m == nil {
 			return false, errors.New("drive returned a page instead of the file")
 		}
 
@@ -146,7 +146,7 @@ func downloadWithConfirm(ctx context.Context, client *http.Client, downloadURL s
 		}
 
 		q := u.Query()
-		q.Set("confirm", confirmToken)
+		q.Set("confirm", string(m[1]))
 		u.RawQuery = q.Encode()
 		next = u.String()
 	}
@@ -201,15 +201,6 @@ func formDownloadURL(pageURL string, body []byte) string {
 	action.RawQuery = query.Encode()
 
 	return action.String()
-}
-
-// extractConfirmToken returns the confirmation token on a warning page, or "" when it has none.
-func extractConfirmToken(body []byte) string {
-	if matches := confirmTokenPattern.FindSubmatch(body); len(matches) > 1 {
-		return string(matches[1])
-	}
-
-	return ""
 }
 
 // get requests rawURL as a browser, failing on a non-2xx status. The caller closes the body.

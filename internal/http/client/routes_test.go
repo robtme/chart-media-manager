@@ -236,14 +236,16 @@ func TestUploadAdminArchive(t *testing.T) {
 }
 
 func TestAdminLibraryEndpoint(t *testing.T) {
-	tests := []struct{ id, want string }{
-		{id: "abc", want: "admin/libraries/abc"},
-		{id: "a/b c", want: "admin/libraries/a%2Fb%20c"},
+	tests := []struct{ name, id, want string }{
+		{name: "plain", id: "abc", want: "admin/libraries/abc"},
+		{name: "escaped", id: "a/b c", want: "admin/libraries/a%2Fb%20c"},
 	}
 
 	for _, tt := range tests {
-		if got := adminLibraryEndpoint(tt.id); got != tt.want {
-			t.Errorf("adminLibraryEndpoint(%q) = %q, want %q", tt.id, got, tt.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			if got := adminLibraryEndpoint(tt.id); got != tt.want {
+				t.Errorf("adminLibraryEndpoint(%q) = %q, want %q", tt.id, got, tt.want)
+			}
+		})
 	}
 }

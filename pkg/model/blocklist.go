@@ -3,17 +3,17 @@ package model
 import "time"
 
 // BlocklistEntry is a chart cleanup archived as broken. It outlives the archived copy, so searches keep
-// hiding the chart after the archive is deleted.
+// hiding the chart after the archive is deleted. Key is the normalized artist, name and charter, matched
+// as search matches duplicates; ServerID is the connected server that blocklisted it, or empty for this
+// device, and is never stored.
 type BlocklistEntry struct {
 	CreatedAt time.Time `json:"createdAt" ts_type:"string"`
-	// Key is the normalized artist, name and charter, matched as search matches duplicates.
-	Key     string `json:"key"`
-	Artist  string `json:"artist"`
-	Name    string `json:"name"`
-	Charter string `json:"charter"`
-	Reason  string `json:"reason"`
-	// ServerID is the connected server that blocklisted it, or empty for this device. Never stored.
-	ServerID string `json:"serverID,omitempty"`
+	Key       string    `json:"key"`
+	Artist    string    `json:"artist"`
+	Name      string    `json:"name"`
+	Charter   string    `json:"charter"`
+	Reason    string    `json:"reason"`
+	ServerID  string    `json:"serverID,omitempty"`
 }
 
 // Blocklist is every blocklisted chart: this device's and each connected server's, newest first.

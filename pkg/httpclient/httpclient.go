@@ -31,13 +31,27 @@ const (
 	responseHeaderTimeout = 2 * time.Minute
 )
 
-// ErrHTMLPage means a host answered a song download with an HTML page, such as an error or landing page.
-var ErrHTMLPage = errors.New("received an html page instead of a song package")
-
 var (
+	// ErrHTMLPage means a host answered a song download with an HTML page, such as an error or landing page.
+	ErrHTMLPage = errors.New("received an html page instead of a song package")
+
 	errIdleTimeout = fmt.Errorf("no data received for %s", idleTimeout)
 	errTooLarge    = fmt.Errorf("download over %d bytes", int64(maxDownloadSize))
 )
+
+// CountBytes returns a copy of client that calls count with the bytes of each read from a response
+// body, so a caller can track a download through host packages that only take a client.
+func CountBytes(client *http.Client, count func(n int64)) *http.Client {
+	base := client.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+
+	counted := *client
+	counted.Transport = &countingTransport{base: base, count: count}
+
+	return &counted
+}
 
 // Do sends req and returns the response body, failing on a non-2xx status. Requests without a
 // User-Agent are sent as UserAgent. A body that stalls is cut off like DownloadFile's.
@@ -149,6 +163,39 @@ func SniffHTML(r io.Reader) (io.Reader, bool) {
 	head, _ := buffered.Peek(htmlSniffSize)
 
 	return buffered, isHTML(head)
+}
+
+// countingBody calls count with the size of every read.
+type countingBody struct {
+	io.ReadCloser
+
+	count func(n int64)
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.count(int64(n))
+	}
+
+	return n, err //nolint:wrapcheck // io.EOF must pass through unwrapped.
+}
+
+// countingTransport wraps each response body in a countingBody.
+type countingTransport struct {
+	base  http.RoundTripper
+	count func(n int64)
+}
+
+func (t *countingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // Simple proxy.
+	}
+
+	resp.Body = &countingBody{ReadCloser: resp.Body, count: t.count}
+
+	return resp, nil
 }
 
 // idleReader fails reads past maxDownloadSize and cancels its request when reads stall.

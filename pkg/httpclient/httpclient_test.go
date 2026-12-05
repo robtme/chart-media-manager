@@ -44,6 +44,37 @@ func TestSniffHTML(t *testing.T) {
 	}
 }
 
+// Every byte read from a response body reaches count, however the body is read.
+func TestCountBytes(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "body", body: "song bytes"},
+		{name: "empty body", body: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			defer server.Close()
+
+			var total int64
+
+			client := CountBytes(server.Client(), func(n int64) { total += n })
+			if _, err := GetFile(t.Context(), client, server.URL, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+
+			if total != int64(len(tt.body)) {
+				t.Errorf("counted %d bytes, want %d", total, len(tt.body))
+			}
+		})
+	}
+}
+
 func TestDo(t *testing.T) {
 	tests := []struct {
 		name    string
