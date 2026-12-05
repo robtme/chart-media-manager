@@ -1,0 +1,98 @@
+name: Go Lint
+on:
+  # main is committed to directly, so pushes are linted too; only PRs get the auto-fix commit.
+  push:
+    branches:
+      - main
+    paths: &paths
+      - "cmd/**"
+      - "internal/**"
+      - "pkg/**"
+      - "go.mod"
+      - "go.sum"
+      - ".golangci.yml"
+      - ".github/workflows/go-lint.yml"
+  pull_request:
+    paths: *paths
+
+concurrency:
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    permissions:
+      # Write is only used by the same-repo commit step below.
+      contents: write
+      # Allow lint annotations in the PR.
+      pull-requests: read
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          # Don't leave the write token in .git/config while dependency code (go mod download,
+          # golangci-lint) runs; the commit step authenticates only at push time.
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # cmd/cmm imports Wails, which links GTK4/WebKitGTK via cgo whenever cgo is on (even with the
+      # server tag), so typechecking and -race tests need the dev packages.
+      - name: Install Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install gofumpt
+        if: github.event_name == 'pull_request'
+        run: go install mvdan.cc/gofumpt@v0.11.0
+
+      - name: Format code
+        if: github.event_name == 'pull_request'
+        run: gofumpt -w .
+
+      - name: Run golangci-lint (fix)
+        if: github.event_name == 'pull_request'
+        uses: golangci/golangci-lint-action@v9
+        with:
+          args: --fix --issues-exit-code=0 --timeout=5m
+          version: v2.15.0
+
+      - name: Commit lint fixes
+        # Only same-repo PRs (fork PRs get a read-only token that cannot push). The write token is
+        # injected straight into the push URL, so it is never persisted in .git/config during the
+        # untrusted install/lint steps above. The check-mode lint below still gates the PR.
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No lint fixes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: apply linter fixes and formatting"
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${HEAD_REF}"
+
+      # A fork PR can't be pushed to, so it fails here rather than passing on fixes that never land.
+      - name: Fail on fixes that can't be committed
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git diff --stat
+            echo "::error::Run gofumpt -w . and golangci-lint run --fix locally, then push the result."
+            exit 1
+          fi
+
+      - name: Run golangci-lint (check)
+        uses: golangci/golangci-lint-action@v9
+        with:
+          args: --timeout=5m
+          version: v2.15.0

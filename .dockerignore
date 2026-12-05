@@ -1,0 +1,12 @@
+.git
+.github
+.idea
+.run
+.vscode
+bin
+build
+tmp
+**/node_modules
+**/*.db*
+**/*.log
+**/.DS_Store

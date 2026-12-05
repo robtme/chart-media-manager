@@ -1,0 +1,128 @@
+name: App Build
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+env:
+  # The frontend build can OOM on the default Node heap.
+  NODE_OPTIONS: "--max-old-space-size=4096"
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    strategy:
+      # A failure on one platform shouldn't cancel the others.
+      fail-fast: false
+      matrix:
+        include:
+          # macOS needs `package` for the .app bundle; Windows/Linux `package` builds installers, so
+          # `build`. The Linux AppImage task builds the bare binary too.
+          - os: ubuntu-latest
+            platform: linux/amd64
+            task: linux:create:appimage
+          - os: windows-latest
+            platform: windows/amd64
+            task: build
+          - os: macos-latest
+            platform: darwin/universal
+            task: darwin:package:universal
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.x"
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install wails3
+        shell: bash
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
+
+      # The version flows into -ldflags, so only a plain semver tag is accepted.
+      - name: Resolve version
+        id: version
+        shell: bash
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          version=vDEV
+          if [ "$REF_TYPE" = "tag" ]; then
+            if ! printf '%s' "$REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+              echo "::error::Invalid tag '$REF_NAME'; expected a semver tag like v1.2.3"
+              exit 1
+            fi
+            version="$REF_NAME"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        shell: bash
+        working-directory: cmd/cmm
+        env:
+          TASK: ${{ matrix.task }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: wails3 task "$TASK" VERSION="$VERSION"
+
+      # The in-app updater matches these names (cmd/cmm/update.go) and needs each zip to hold exactly
+      # one top-level entry: the .app bundle or the binary.
+      - name: Package
+        shell: bash
+        working-directory: cmd/cmm/bin
+        env:
+          NAME: chart-media-manager-${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p ../dist
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a "../dist/$NAME-Windows.zip" chart-media-manager.exe
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            zip -qry "../dist/$NAME-macOS.zip" "Chart Media Manager.app"
+          else
+            zip -qry "../dist/$NAME-Linux.zip" chart-media-manager
+            mv chart-media-manager-x86_64.AppImage "../dist/$NAME-x86_64.AppImage"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ runner.os }}
+          path: cmd/cmm/dist/*
+
+  # Publishes only once every platform has built, so a release never lacks an OS's asset or the
+  # checksums the updater verifies downloads against.
+  release:
+    name: Release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > checksums.txt
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
+          prerelease: ${{ contains(github.ref_name, '-') }}

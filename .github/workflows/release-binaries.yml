@@ -1,0 +1,65 @@
+name: Release Binaries
+
+# On-demand cross-compiled headless CLI binaries attached to an existing release. The desktop app
+# is built by app-build.yml; run this from the Actions tab when CLI downloads are wanted.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach binaries to (e.g. v1.2.3)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  binary:
+    name: Build and release binaries
+    runs-on: ubuntu-latest
+    steps:
+      # The tag flows into a git ref and into -ldflags, so an unvalidated value could inject
+      # build flags or shell. Read from env (never inlined into the script).
+      - name: Validate tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "::error::Invalid tag '$TAG'; expected a semver tag like v1.2.3"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          # Off the main build path; skip the module cache so a poisoned cache can't leak into a release.
+          cache: false
+
+      - name: Build binaries
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p builds/compressed
+          cd cmd/cli
+          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64; do
+            os=${target%/*}
+            arch=${target#*/}
+            ext=""
+            [ "$os" = windows ] && ext=".exe"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${TAG}" -o "../../builds/cmm-$os-$arch$ext" .
+          done
+          cd ../../builds
+          find . -maxdepth 1 -type f -execdir zip 'compressed/{}.zip' '{}' \;
+
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag }}
+          files: builds/compressed/*.zip
+          prerelease: ${{ contains(inputs.tag, '-') }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

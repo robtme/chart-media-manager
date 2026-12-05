@@ -1,0 +1,15 @@
+{
+	"fixed": {
+		"file_version": "1.0.0"
+	},
+	"info": {
+		"0409": {
+			"ProductVersion": "1.0.0",
+			"CompanyName": "robtme",
+			"FileDescription": "Manage Clone Hero song libraries",
+			"LegalCopyright": "(c) 2026, Robert Thomas",
+			"ProductName": "Chart Media Manager",
+			"Comments": "https://github.com/robtme/chart-media-manager"
+		}
+	}
+}

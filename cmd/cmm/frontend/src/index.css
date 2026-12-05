@@ -1,0 +1,103 @@
+@import 'tailwindcss';
+
+@plugin '@tailwindcss/forms';
+@plugin 'tailwind-scrollbar' {
+    nocompatible: true;
+}
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+    --container-xxs: 14rem;
+
+    --breakpoint-lg: 50rem;
+}
+
+/* Bare border classes are gray and buttons show the pointer cursor. */
+@layer base {
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--color-gray-200, currentcolor);
+    }
+
+    button:not(:disabled),
+    [role='button']:not(:disabled) {
+        cursor: pointer;
+    }
+}
+
+@utility card {
+    @apply border border-gray-200 bg-white shadow-xs dark:border-gray-700 dark:bg-gray-800 sm:rounded-xl;
+}
+
+@utility shimmer {
+    /* On hover a short light runs along the card's border, starting at the top-left corner. It's a dash on
+     an SVG outline (shimmer-edge) laid over the border line, so the border itself lights up and the light
+     keeps an even speed along every edge and round the corners. */
+    @apply relative;
+}
+
+@utility shimmer-edge {
+    /* -0.5px puts the outline on the middle of the 1px border rather than inside it. */
+    @apply pointer-events-none absolute inset-[-0.5px] overflow-visible opacity-0;
+    height: calc(100% + 1px);
+    width: calc(100% + 1px);
+
+    & rect {
+        fill: none;
+        stroke: rgb(56 189 248);
+        stroke-dasharray: 7 93;
+        stroke-linecap: round;
+        stroke-width: 1.5;
+    }
+
+    .shimmer:hover:not([data-disabled]) & {
+        @apply opacity-100;
+    }
+
+    .shimmer:hover:not([data-disabled]) & rect {
+        animation: shimmer-edge 2.4s linear infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .shimmer:hover:not([data-disabled]) & rect {
+            animation: none;
+        }
+    }
+}
+
+@utility label-caps {
+    @apply text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400;
+}
+
+@utility animate-fade-in-up {
+    animation: fade-in-up 200ms ease-out;
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+    }
+}
+
+@layer base {
+    body {
+        user-select: none;
+    }
+}
+
+@layer utilities {
+    @keyframes fade-in-up {
+        from {
+            opacity: 0;
+            transform: translateY(6px);
+        }
+    }
+}
+
+/* The outline has pathLength 100, so one loop is an offset of 100. */
+@keyframes shimmer-edge {
+    to {
+        stroke-dashoffset: -100;
+    }
+}
