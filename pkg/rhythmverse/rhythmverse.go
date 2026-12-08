@@ -139,6 +139,7 @@ type SongFile struct {
 	Author       Author         `json:"author"`
 	Difficulties map[string]any `json:"difficulties"`
 	DownloadURL  string         `json:"download_url"`
+	Downloads    int            `json:"downloads"`
 	GameFormat   string         `json:"gameformat"`
 }
 

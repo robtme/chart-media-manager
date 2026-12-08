@@ -88,7 +88,7 @@ export const InstrumentIcons: FC<{ generated?: string[]; instruments: Record<str
     }
 
     return (
-        <span className="flex items-start gap-1.5">
+        <span className="flex flex-wrap items-start gap-1.5">
             {slotOrder
                 .filter((slot) => alwaysShown.has(slot) || bySlot.has(slot))
                 .map((slot) => (

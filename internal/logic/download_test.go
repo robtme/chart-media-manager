@@ -216,12 +216,12 @@ cmm_download_url = https://old.example/gone
 	})
 }
 
-func TestDownloadSong(t *testing.T) {
+func TestDownloadSongs(t *testing.T) {
 	s, _ := newTestService(t)
 
 	for range 5 {
 		// An unknown library fails fast, which is all the pool mechanics need.
-		s.DownloadSong("missing-library", model.SearchResult{Artist: "A", Title: "T", Source: model.SourceChorus})
+		s.DownloadSongs("missing-library", []model.SearchResult{{Artist: "A", Title: "T", Source: model.SourceChorus}})
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -312,7 +312,7 @@ func TestRetryDownloads(t *testing.T) {
 	changes := 0
 	s.OnDownloadsChanged(func() { changes++ })
 
-	s.DownloadSong(lib.ID, model.SearchResult{Artist: "A", Title: "T", Source: model.SourceChorus})
+	s.DownloadSongs(lib.ID, []model.SearchResult{{Artist: "A", Title: "T", Source: model.SourceChorus}})
 
 	s.downloadMu.Lock()
 	job := s.downloadJobs[0]

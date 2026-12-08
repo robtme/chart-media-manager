@@ -7,9 +7,9 @@ func (a *App) ClearDownloadQueue() {
 	a.logic.ClearDownloadQueue()
 }
 
-// DownloadSong queues a search result for download into a library of any type that takes songs.
-func (a *App) DownloadSong(libraryID string, result model.SearchResult) {
-	a.logic.DownloadSong(libraryID, result)
+// DownloadSongs queues search results for download into a library of any type that takes songs.
+func (a *App) DownloadSongs(libraryID string, results []model.SearchResult) {
+	a.logic.DownloadSongs(libraryID, results)
 }
 
 // FindDownloadQueue returns the download queue.

@@ -1,4 +1,7 @@
+import { Disclosure, DisclosureButton, DisclosurePanel } from '@headlessui/react'
 import {
+    ArrowDownTrayIcon,
+    ChevronRightIcon,
     ClockIcon,
     CloudArrowDownIcon,
     ExclamationTriangleIcon,
@@ -19,7 +22,10 @@ import { InstrumentIcons } from '@components/common/instrument-icons'
 import { PreviewButton } from '@components/common/preview-button'
 import { RichText } from '@components/common/rich-text'
 import { SourceLogo } from '@components/common/source-logo'
+import { queueKey, resultKey } from '@utils/downloads'
+import { plural } from '@utils/plural'
 import { songLabel, stripTags } from '@utils/rich-text'
+import { collapsePanel } from '@utils/transitions'
 import * as model from '@wails/pkg/model/models'
 
 export type SearchField = 'album' | 'artist' | 'charter'
@@ -36,12 +42,16 @@ type ResultCardProps = {
     song: model.SearchResult
 }
 
-const Meta: FC<{ icon: ComponentType<{ className?: string }>; label: string; onClick?: () => void; value: string }> = ({
-    icon: Icon,
-    label,
-    onClick,
-    value,
-}) => (
+// MetaProps' hint replaces the value as its tooltip, and takes the pointer back so the tooltip shows.
+type MetaProps = {
+    hint?: string
+    icon: ComponentType<{ className?: string }>
+    label: string
+    onClick?: () => void
+    value: string
+}
+
+const Meta: FC<MetaProps> = ({ hint, icon: Icon, label, onClick, value }) => (
     <div className="flex max-w-[18rem] items-center truncate text-[11px] text-gray-500 dark:text-gray-400">
         <Icon aria-hidden="true" className="mr-1 h-3 w-3 shrink-0" />
         <span className="mr-1 font-medium text-gray-700 dark:text-gray-300">{label}:</span>
@@ -53,7 +63,7 @@ const Meta: FC<{ icon: ComponentType<{ className?: string }>; label: string; onC
                 </FilterLink>
             </span>
         ) : (
-            <span className="truncate" title={stripTags(value)}>
+            <span className={`truncate ${hint ? 'pointer-events-auto' : ''}`} title={hint ?? stripTags(value)}>
                 <RichText text={value} />
             </span>
         )}
@@ -174,6 +184,16 @@ export const ResultCard: FC<ResultCardProps> = ({ disabled, onDownload, onSearch
                         {song.songLength > 0 && (
                             <Meta icon={ClockIcon} label="Length" value={formatLength(song.songLength)} />
                         )}
+                        <Meta
+                            hint={
+                                song.source === model.Source.SourceChorus
+                                    ? "Chorus doesn't supply this information"
+                                    : undefined
+                            }
+                            icon={ArrowDownTrayIcon}
+                            label="Downloads"
+                            value={song.source === model.Source.SourceChorus ? 'N/A' : song.downloads.toLocaleString()}
+                        />
                     </div>
 
                     <div className="mt-2 flex flex-wrap gap-1">
@@ -192,5 +212,59 @@ export const ResultCard: FC<ResultCardProps> = ({ disabled, onDownload, onSearch
             {/* p-3 puts the art 12px in, so the preview overlay sits exactly over it. */}
             <PreviewButton className="absolute left-3 top-1/2 h-16 w-16 -translate-y-1/2 rounded-md" song={song} />
         </div>
+    )
+}
+
+type ResultGroupProps = Omit<ResultCardProps, 'queued'> & {
+    queued: Set<string>
+}
+
+// ResultGroup shows a song's recommended chart, with its other charts in a panel that slides open below.
+// queued holds the queueKey of each result already queued.
+export const ResultGroup: FC<ResultGroupProps> = ({ queued, song, ...props }) => {
+    const others = song.others ?? []
+
+    return (
+        <Disclosure as="div">
+            <ResultCard {...props} queued={queued.has(queueKey(song))} song={song} />
+            {others.length > 0 && (
+                <>
+                    <div className="mt-1 ml-3 flex flex-wrap items-center gap-x-2 text-sm">
+                        <span
+                            className="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400"
+                            title="Picked the way cleanup keeps duplicates: not blocked, meets your requirements, hand-charted, best ranked, then the most difficulties"
+                        >
+                            <StarIcon aria-hidden="true" className="h-3.5 w-3.5 text-sky-500" />
+                            Recommended out of {others.length + 1} charts
+                        </span>
+                        <span aria-hidden="true" className="text-gray-300 dark:text-gray-600">
+                            ·
+                        </span>
+                        <DisclosureButton className="group flex items-center gap-1 rounded-sm py-1 text-sky-600 hover:text-sky-700 focus:outline-hidden data-focus:ring-2 data-focus:ring-sky-500 dark:text-sky-400">
+                            <ChevronRightIcon
+                                aria-hidden="true"
+                                className="h-4 w-4 transition-transform duration-200 group-data-open:rotate-90 motion-reduce:transition-none"
+                            />
+                            {plural(others.length, 'other chart')}
+                        </DisclosureButton>
+                    </div>
+                    <DisclosurePanel className={collapsePanel} transition>
+                        {/* The padding keeps the cards' borders and hover edge from being clipped. */}
+                        <div className="overflow-hidden p-px">
+                            <div className="mt-1 ml-3 grid gap-2 border-l-2 border-gray-200 pl-3 dark:border-gray-700">
+                                {others.map((other) => (
+                                    <ResultCard
+                                        {...props}
+                                        key={resultKey(other)}
+                                        queued={queued.has(queueKey(other))}
+                                        song={other}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    </DisclosurePanel>
+                </>
+            )}
+        </Disclosure>
     )
 }

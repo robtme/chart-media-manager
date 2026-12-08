@@ -63,6 +63,7 @@ type Song struct {
 	ChartID          int       `json:"chartId"`
 	DriveChartIsPack bool      `json:"driveChartIsPack"`
 	DriveFileID      string    `json:"driveFileId"`
+	Icon             string    `json:"icon"`
 	MD5              string    `json:"md5"`
 	ModifiedTime     string    `json:"modifiedTime"`
 	Name             string    `json:"name"`

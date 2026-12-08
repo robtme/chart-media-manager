@@ -206,7 +206,16 @@ export const SongTable: FC<SongTableProps> = ({
     return (
         <>
             <div className="overflow-x-auto border-t border-gray-200 dark:border-gray-700">
-                <table className="min-w-full divide-y divide-gray-300 dark:divide-gray-700">
+                {/* Fixed layout keeps the song column as wide on every page; the min width scrolls a narrow window
+                    instead of crushing it. */}
+                <table className="w-full min-w-[52rem] table-fixed divide-y divide-gray-300 dark:divide-gray-700">
+                    <colgroup>
+                        <col className="w-20" />
+                        <col />
+                        <col className="w-44" />
+                        <col className="w-40" />
+                        <col className="w-44" />
+                    </colgroup>
                     <thead className="sticky top-0 z-10 bg-gray-50 transition-colors dark:bg-gray-800/50">
                         <tr>
                             <th className="label-caps py-2 pl-4 pr-3 text-left sm:pl-6" scope="col">

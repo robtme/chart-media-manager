@@ -115,10 +115,10 @@ export function DownloadRemoteSong(libraryID: string, song: model$0.Song | null)
 }
 
 /**
- * DownloadSong queues a search result for download into a library of any type that takes songs.
+ * DownloadSongs queues search results for download into a library of any type that takes songs.
  */
-export function DownloadSong(libraryID: string, result: model$0.SearchResult): $CancellablePromise<void> {
-    return $Call.ByID(3889124504, libraryID, result);
+export function DownloadSongs(libraryID: string, results: model$0.SearchResult[]): $CancellablePromise<void> {
+    return $Call.ByID(3596791281, libraryID, results);
 }
 
 /**

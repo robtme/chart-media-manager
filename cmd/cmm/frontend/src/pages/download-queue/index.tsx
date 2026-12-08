@@ -94,8 +94,9 @@ const DownloadQueue: FC = () => {
             <div className="card overflow-hidden">
                 <div className="overflow-x-auto">
                     {/* Fixed layout pins every column but the song's, so spare width on a wide window goes to the song
-              rather than stretching the progress column. It only applies with an explicit width, hence w-full. */}
-                    <table className="w-full table-fixed divide-y divide-gray-300 dark:divide-gray-700">
+              rather than stretching the progress column. It only applies with an explicit width, hence w-full;
+              the min width scrolls a narrow window instead of crushing the song column. */}
+                    <table className="w-full min-w-[48rem] table-fixed divide-y divide-gray-300 dark:divide-gray-700">
                         <colgroup>
                             <col />
                             <col className="w-72" />
@@ -137,7 +138,7 @@ const DownloadQueue: FC = () => {
                                                         >
                                                             <RichText text={job.name} />
                                                         </div>
-                                                        <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+                                                        <div className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
                                                             <SourceLogo className="h-3.5 w-3.5" source={job.source} />
                                                             {job.result.downloadFormat && (
                                                                 <span>Format: {job.result.downloadFormat}</span>

@@ -866,14 +866,20 @@ export class SearchResult {
     "title": string;
     "album": string;
     "charter": string;
+    "icon"?: string;
     "reason": string;
 
     /**
      * AlbumArtURL is the chart's album art on the source's site; empty when it has none.
      */
     "albumArtURL"?: string;
-    "downloadURL": string;
     "downloadFormat": string;
+    "downloadURL": string;
+
+    /**
+     * Downloads is how often the chart was downloaded from its source; 0 from Chorus, which doesn't count them.
+     */
+    "downloads": number;
 
     /**
      * HostURL is the charter's own copy of the chart on its file host (Google Drive, MEGA...), recorded in
@@ -892,6 +898,11 @@ export class SearchResult {
      */
     "blocked": string;
     "songLength": number;
+
+    /**
+     * Others are the song's other charts, best first, when this is the one recommended among them.
+     */
+    "others"?: SearchResult[];
     "sourcePriority": number;
 
     /**
@@ -935,11 +946,14 @@ export class SearchResult {
         if (!("reason" in $$source)) {
             this["reason"] = "";
         }
+        if (!("downloadFormat" in $$source)) {
+            this["downloadFormat"] = "";
+        }
         if (!("downloadURL" in $$source)) {
             this["downloadURL"] = "";
         }
-        if (!("downloadFormat" in $$source)) {
-            this["downloadFormat"] = "";
+        if (!("downloads" in $$source)) {
+            this["downloads"] = 0;
         }
         if (!("duplicate" in $$source)) {
             this["duplicate"] = DuplicateKind.$zero;
@@ -974,9 +988,13 @@ export class SearchResult {
      */
     static createFrom($$source: any = {}): SearchResult {
         const $$createField0_0 = $$createType15;
+        const $$createField19_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("instruments" in $$parsedSource) {
             $$parsedSource["instruments"] = $$createField0_0($$parsedSource["instruments"]);
+        }
+        if ("others" in $$parsedSource) {
+            $$parsedSource["others"] = $$createField19_0($$parsedSource["others"]);
         }
         return new SearchResult($$parsedSource as Partial<SearchResult>);
     }

@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 
-import { DownloadSong } from '@wails/cmd/cmm/app'
+import { DownloadSongs } from '@wails/cmd/cmm/app'
 import * as model from '@wails/pkg/model/models'
 
 import { songLabel } from './rich-text'
@@ -13,7 +13,7 @@ export const useQueueChart = () => {
 
     return useCallback(
         (libraryID: string, chart: model.SearchResult, setBusy?: (busy: boolean) => void) =>
-            run(() => DownloadSong(libraryID, chart), {
+            run(() => DownloadSongs(libraryID, [chart]), {
                 failure: 'Download failed',
                 setBusy,
                 success: `${songLabel(chart.artist, chart.title)} added to queue`,

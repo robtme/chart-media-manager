@@ -125,7 +125,7 @@ func (s *Service) ImportLibraryManifest(ctx context.Context, libraryID string, p
 	counts.Blocked = len(candidates) - len(queued)
 	counts.Queued = len(queued)
 
-	s.queueDownloads(libraryID, queued)
+	s.DownloadSongs(libraryID, queued)
 
 	return &counts, nil
 }

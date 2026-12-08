@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import * as model from '@wails/pkg/model/models'
 
-import { allSources, searchProgress, sourcesLabel, summarizeResults } from './search'
+import { allSources, bulkDownloads, searchProgress, sourcesLabel, summarizeResults } from './search'
 
 const result = (fields: Partial<model.SearchResult>) =>
     model.SearchResult.createFrom({
@@ -12,7 +12,23 @@ const result = (fields: Partial<model.SearchResult>) =>
         ...fields,
     })
 
-const none = { showBlocked: false, showDuplicates: false, showNonMatching: false }
+describe('bulkDownloads', () => {
+    it.each([
+        { name: 'new chart', song: { sourceID: '1' }, want: true },
+        { name: 'unknown requirements', song: { isUnknown: true, matchesRequirements: false }, want: true },
+        { name: 'exact duplicate', song: { duplicate: model.DuplicateKind.DuplicateExact }, want: false },
+        { name: 'partial duplicate', song: { duplicate: model.DuplicateKind.DuplicatePartial }, want: false },
+        { name: 'blocked', song: { blocked: 'identical notes' }, want: false },
+        { name: 'not matching', song: { matchesRequirements: false }, want: false },
+        { name: 'manual download', song: { directDownload: false }, want: false },
+        { name: 'queued', song: { sourceID: 'queued' }, want: false },
+    ])('$name', ({ song, want }) => {
+        const queued = new Set([`${model.Source.SourceChorus}:queued`])
+        expect(bulkDownloads([result({ directDownload: true, ...song })], queued)).toHaveLength(want ? 1 : 0)
+    })
+})
+
+const none = { showBlocked: false, showDuplicates: false, showNonMatching: false, sortByDownloads: false }
 
 describe('summarizeResults', () => {
     it.each([
@@ -82,6 +98,29 @@ describe('summarizeResults', () => {
         expect(got.hiddenBy).toEqual(hiddenBy)
         expect(got.summary).toBe(summary)
         expect(got.visible).toHaveLength(visible)
+    })
+
+    it("sorts by each song's most downloaded shown chart", () => {
+        const few = result({ downloads: 5, sourceID: 'few' })
+        const grouped = result({ downloads: 1, sourceID: 'grouped' })
+        grouped.others = [result({ downloads: 50, sourceID: 'other' })]
+        const chorus = result({ sourceID: 'chorus' })
+        const { visible } = summarizeResults([chorus, few, grouped], allSources, { ...none, sortByDownloads: true })
+        expect(visible.map((song) => song.sourceID)).toEqual(['grouped', 'few', 'chorus'])
+    })
+
+    it('leads with the best shown chart when the recommended one is hidden', () => {
+        const song = result({ matchesRequirements: false, sourceID: 'failing' })
+        song.others = [result({ isUnknown: true, matchesRequirements: false, sourceID: 'unknown' })]
+        const { visible } = summarizeResults([song], allSources, none)
+        expect(visible.map((shown) => shown.sourceID)).toEqual(['unknown'])
+    })
+
+    it("filters a song's other charts by the same toggles", () => {
+        const song = result({})
+        song.others = [result({ blocked: 'identical notes', sourceID: '2' }), result({ sourceID: '3' })]
+        const { visible } = summarizeResults([song], allSources, none)
+        expect(visible[0].others?.map((other) => other.sourceID)).toEqual(['3'])
     })
 })
 

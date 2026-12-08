@@ -21,7 +21,7 @@ type Logic interface {
 	DeleteServer(ctx context.Context, id string) (err error)
 	DeleteSong(ctx context.Context, libraryID string, songID string) (err error)
 	DownloadRemoteSong(ctx context.Context, libraryID string, song *model.Song) (err error)
-	DownloadSong(libraryID string, result model.SearchResult)
+	DownloadSongs(libraryID string, results []model.SearchResult)
 	ExecuteCleanup(ctx context.Context, libraryIDs []string, cleanup *model.CleanupSettings) (err error)
 	ExportLibraryManifest(ctx context.Context, libraryID string, path string) (err error)
 	ExportSettings(ctx context.Context, path string) (err error)

@@ -19,9 +19,13 @@ jobs:
         include:
           # macOS needs `package` for the .app bundle; Windows/Linux `package` builds installers, so
           # `build`. The Linux AppImage task builds the bare binary too.
-          - os: ubuntu-latest
+          # The AppImage bundles the runner's libs and needs its glibc, so it builds on the oldest
+          # supported LTS (the AppImage catalog tests there). 22.04's GTK 4.6 is too old for Wails'
+          # GTK4 code (GtkFileDialog needs 4.10), hence the gtk3 tag.
+          - os: ubuntu-22.04
             platform: linux/amd64
             task: linux:create:appimage
+            tags: gtk3
           - os: windows-latest
             platform: windows/amd64
             task: build
@@ -47,7 +51,7 @@ jobs:
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
 
       - name: Install wails3
         shell: bash
@@ -76,8 +80,9 @@ jobs:
         working-directory: cmd/cmm
         env:
           TASK: ${{ matrix.task }}
+          TAGS: ${{ matrix.tags }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: wails3 task "$TASK" VERSION="$VERSION"
+        run: wails3 task "$TASK" VERSION="$VERSION" EXTRA_TAGS="$TAGS"
 
       # The in-app updater matches these names (cmd/cmm/update.go) and needs each zip to hold exactly
       # one top-level entry: the .app bundle or the binary.

@@ -115,6 +115,8 @@ func (s *Service) Search(ctx context.Context, scope model.SearchScope, request m
 	}
 
 	response := s.finalizeSearchResponse(ctx, scope, results)
+	response.Results = groupResults(s.settings.Load(), response.Results)
+	response.Found = len(response.Results)
 	response.Pages = pages
 	response.Unavailable = unavailable
 
@@ -340,6 +342,7 @@ func chorusResults(settings *model.Settings, songs []*chorus.Song) []model.Searc
 			Title:          song.Name,
 			Album:          song.Album,
 			Charter:        song.Charter,
+			Icon:           song.Icon,
 			AlbumArtURL:    song.AlbumArtURL(),
 			SongLength:     int((time.Duration(song.SongLength) * time.Millisecond) / time.Second),
 			DownloadURL:    chorus.MirrorURL(song.MD5),
@@ -347,7 +350,7 @@ func chorusResults(settings *model.Settings, songs []*chorus.Song) []model.Searc
 			DownloadFormat: gameFormatCloneHero,
 			DirectDownload: true,
 			Instruments:    make(map[string][]string),
-			SourcePriority: charterRank(settings, song.Charter),
+			SourcePriority: scoreSong(settings, &model.Song{Charter: song.Charter, Icon: song.Icon}),
 		}
 
 		if t, err := time.Parse(time.RFC3339, song.ModifiedTime); err == nil {
@@ -373,6 +376,26 @@ func chorusResults(settings *model.Settings, songs []*chorus.Song) []model.Searc
 	}
 
 	return results
+}
+
+// compareResults orders two charts of a song best first by the rule cleanup keeps duplicates by
+// (isBetter), with a blocked chart last since cleanup would archive it, and the more downloaded winning ties.
+func compareResults(settings *model.Settings, a *model.SearchResult, b *model.SearchResult) int {
+	if (a.Blocked == "") != (b.Blocked == "") {
+		return boolFirst(a.Blocked == "")
+	}
+
+	songA := &model.Song{Artist: a.Artist, Charter: a.Charter, Icon: a.Icon, Instruments: a.Instruments}
+	songB := &model.Song{Artist: b.Artist, Charter: b.Charter, Icon: b.Icon, Instruments: b.Instruments}
+
+	switch {
+	case isBetter(settings, songA, false, songB, false):
+		return -1
+	case isBetter(settings, songB, false, songA, false):
+		return 1
+	}
+
+	return cmp.Compare(b.Downloads, a.Downloads)
 }
 
 // deduplicateResults keeps one result per song, in first-seen order: Chorus over RhythmVerse (a
@@ -460,6 +483,43 @@ func (s *Service) finalizeSearchResponse(ctx context.Context, scope model.Search
 	return &model.SearchResponse{Results: results, Found: len(results)}
 }
 
+// groupResults folds each song's charts into its best (compareResults), with the rest as its Others. A
+// song keeps the place of its first chart.
+func groupResults(settings *model.Settings, results []model.SearchResult) []model.SearchResult {
+	index := make(map[string]int, len(results))
+
+	var groups [][]model.SearchResult
+
+	for _, res := range results {
+		key := model.SongKey(res.Artist, res.Title, "")
+
+		// A title that normalizes to nothing ("?", "!!!") would match every such song by the artist.
+		i, seen := index[key]
+		if !seen || model.NormalizeMetadata(res.Title) == "" {
+			i = len(groups)
+			index[key] = i
+			groups = append(groups, nil)
+		}
+
+		groups[i] = append(groups[i], res)
+	}
+
+	grouped := make([]model.SearchResult, len(groups))
+
+	for i, group := range groups {
+		slices.SortStableFunc(group, func(a model.SearchResult, b model.SearchResult) int {
+			return compareResults(settings, &a, &b)
+		})
+
+		grouped[i] = group[0]
+		if len(group) > 1 {
+			grouped[i].Others = group[1:]
+		}
+	}
+
+	return grouped
+}
+
 // pageCount is how many pages total results span at perPage a page.
 func pageCount(total int, perPage int) int {
 	return (total + perPage - 1) / perPage
@@ -513,6 +573,7 @@ func rhythmVerseResults(settings *model.Settings, res *rhythmverse.SearchRespons
 			HostURL:        song.File.HostURL(),
 			DownloadFormat: song.File.GameFormat,
 			DirectDownload: true,
+			Downloads:      song.File.Downloads,
 			Instruments:    make(map[string][]string),
 			SourcePriority: charterRank(settings, song.File.Author.Name),
 			SortValue:      int64(song.Data.SongID),

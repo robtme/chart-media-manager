@@ -34,13 +34,16 @@ type SearchResult struct {
 	Title   string `json:"title"`
 	Album   string `json:"album"`
 	Charter string `json:"charter"`
+	Icon    string `json:"icon,omitempty"`
 	Reason  string `json:"reason"`
 
 	// AlbumArtURL is the chart's album art on the source's site; empty when it has none.
 	AlbumArtURL string `json:"albumArtURL,omitempty"`
 
-	DownloadURL    string `json:"downloadURL"`
 	DownloadFormat string `json:"downloadFormat"`
+	DownloadURL    string `json:"downloadURL"`
+	// Downloads is how often the chart was downloaded from its source; 0 from Chorus, which doesn't count them.
+	Downloads int `json:"downloads"`
 	// HostURL is the charter's own copy of the chart on its file host (Google Drive, MEGA...), recorded in
 	// song.ini so the chart can be fetched without the source; empty when unknown.
 	HostURL string `json:"hostURL,omitempty"`
@@ -52,6 +55,9 @@ type SearchResult struct {
 	// Blocked is why cleanup archived this chart as broken; empty when it didn't.
 	Blocked    string `json:"blocked"`
 	SongLength int    `json:"songLength"`
+
+	// Others are the song's other charts, best first, when this is the one recommended among them.
+	Others []SearchResult `json:"others,omitempty"`
 
 	SourcePriority int `json:"sourcePriority"`
 

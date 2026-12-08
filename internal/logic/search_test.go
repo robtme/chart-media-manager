@@ -122,6 +122,74 @@ func TestChorusResults(t *testing.T) {
 	})
 }
 
+func TestCompareResults(t *testing.T) {
+	settings := &model.Settings{
+		CharterRankings: map[string]int{"harmonix": 10},
+		IconRankings:    map[string]int{"rb3": 5},
+		MinRequirements: []model.InstrumentRequirement{{Instrument: "guitar", MinDifficulty: difficultyExpert}},
+	}
+	expert := map[string][]string{"guitar": {difficultyExpert}}
+	full := map[string][]string{"guitar": {difficultyEasy, difficultyMedium, difficultyHard, difficultyExpert}}
+
+	tests := []struct {
+		name string
+		a    model.SearchResult
+		b    model.SearchResult
+		want int
+	}{
+		{
+			name: "blocked loses to a ranked charter",
+			a:    model.SearchResult{Charter: "x", Instruments: expert},
+			b:    model.SearchResult{Charter: "Harmonix", Instruments: expert, Blocked: "identical notes"},
+			want: -1,
+		},
+		{
+			name: "meeting requirements beats ranking",
+			a:    model.SearchResult{Charter: "x", Instruments: expert},
+			b:    model.SearchResult{Charter: "Harmonix"},
+			want: -1,
+		},
+		{
+			name: "charter ranking",
+			a:    model.SearchResult{Charter: "x", Instruments: expert},
+			b:    model.SearchResult{Charter: "Harmonix", Instruments: expert},
+			want: 1,
+		},
+		{
+			name: "icon ranking",
+			a:    model.SearchResult{Charter: "x", Icon: "RB3", Instruments: expert},
+			b:    model.SearchResult{Charter: "y", Instruments: expert},
+			want: -1,
+		},
+		{
+			name: "more difficulties beats more downloads",
+			a:    model.SearchResult{Charter: "x", Instruments: expert, Downloads: 300},
+			b:    model.SearchResult{Charter: "y", Instruments: full},
+			want: 1,
+		},
+		{
+			name: "downloads break ties",
+			a:    model.SearchResult{Charter: "x", Instruments: expert, Downloads: 30},
+			b:    model.SearchResult{Charter: "y", Instruments: expert, Downloads: 3},
+			want: -1,
+		},
+		{
+			name: "tie",
+			a:    model.SearchResult{Charter: "x", Instruments: expert},
+			b:    model.SearchResult{Charter: "y", Instruments: expert},
+			want: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := compareResults(settings, &tt.a, &tt.b); got != tt.want {
+				t.Errorf("compareResults() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestDeduplicateResults(t *testing.T) {
 	results := []model.SearchResult{
 		{Title: "B", Artist: "X", Source: model.SourceRhythmVerse, SortValue: 1},
@@ -134,6 +202,59 @@ func TestDeduplicateResults(t *testing.T) {
 
 	if len(got) != 2 || got[0].Title != "B" || got[0].Source != model.SourceChorus || got[1].Title != "A" || got[1].SortValue != 9 {
 		t.Fatalf("deduplicateResults = %+v", got)
+	}
+}
+
+func TestGroupResults(t *testing.T) {
+	settings := &model.Settings{CharterRankings: map[string]int{"harmonix": 10}}
+	chart := func(title string, charter string) model.SearchResult {
+		return model.SearchResult{Artist: "Band", Title: title, Charter: charter, SourceID: charter}
+	}
+
+	tests := []struct {
+		name    string
+		results []model.SearchResult
+		want    [][]string
+	}{
+		{
+			name:    "different songs stay apart, in order",
+			results: []model.SearchResult{chart("Two", "a"), chart("One", "b")},
+			want:    [][]string{{"a"}, {"b"}},
+		},
+		{
+			name:    "a song's charts fold into the best, regardless of title case",
+			results: []model.SearchResult{chart("One", "x"), chart("one", "Harmonix"), chart("ONE", "y")},
+			want:    [][]string{{"Harmonix", "x", "y"}},
+		},
+		{
+			name:    "untitled songs stay apart",
+			results: []model.SearchResult{chart("?", "x"), chart("!!!", "y")},
+			want:    [][]string{{"x"}, {"y"}},
+		},
+		{
+			name:    "a song keeps the place of its first chart",
+			results: []model.SearchResult{chart("One", "x"), chart("Two", "y"), chart("One", "Harmonix")},
+			want:    [][]string{{"Harmonix", "x"}, {"y"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got [][]string
+
+			for _, res := range groupResults(settings, tt.results) {
+				charters := []string{res.Charter}
+				for _, other := range res.Others {
+					charters = append(charters, other.Charter)
+				}
+
+				got = append(got, charters)
+			}
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("groupResults() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

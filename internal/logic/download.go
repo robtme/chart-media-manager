@@ -41,10 +41,30 @@ func (s *Service) ClearDownloadQueue() {
 	s.downloadJobs = slices.DeleteFunc(s.downloadJobs, (*model.DownloadJob).Finished)
 }
 
-// DownloadSong queues a search result for download into a library: a server library's songs are
-// downloaded here, then uploaded.
-func (s *Service) DownloadSong(libraryID string, result model.SearchResult) {
-	s.queueDownloads(libraryID, []model.SearchResult{result})
+// DownloadSongs queues search results for download into a library as one queue change. A server
+// library's songs are downloaded here, then uploaded.
+func (s *Service) DownloadSongs(libraryID string, results []model.SearchResult) {
+	defer s.downloadsChanged()
+
+	s.downloadMu.Lock()
+	defer s.downloadMu.Unlock()
+
+	s.downloadJobs = pruneFinishedDownloads(s.downloadJobs)
+
+	for _, result := range results {
+		// The job needs the chart alone, not the song's other charts riding along on every queue event.
+		result.Others = nil
+		s.downloadJobs = append(s.downloadJobs, &model.DownloadJob{
+			ID:        uuid.NewV7().String(),
+			Name:      fmt.Sprintf("%s - %s", result.Artist, result.Title),
+			Status:    model.DownloadStatusPending,
+			LibraryID: libraryID,
+			Source:    result.Source,
+			Result:    result,
+		})
+	}
+
+	s.startDownloadWorkers()
 }
 
 // FindDownloadQueue returns copies of the queued jobs, so callers never race the workers writing them.
@@ -262,30 +282,6 @@ func pruneFinishedDownloads(jobs []*model.DownloadJob) []*model.DownloadJob {
 
 		return false
 	})
-}
-
-// queueDownloads queues results for download into a library in one change, so a manifest import
-// doesn't announce each song.
-func (s *Service) queueDownloads(libraryID string, results []model.SearchResult) {
-	defer s.downloadsChanged()
-
-	s.downloadMu.Lock()
-	defer s.downloadMu.Unlock()
-
-	s.downloadJobs = pruneFinishedDownloads(s.downloadJobs)
-
-	for _, result := range results {
-		s.downloadJobs = append(s.downloadJobs, &model.DownloadJob{
-			ID:        uuid.NewV7().String(),
-			Name:      fmt.Sprintf("%s - %s", result.Artist, result.Title),
-			Status:    model.DownloadStatusPending,
-			LibraryID: libraryID,
-			Source:    result.Source,
-			Result:    result,
-		})
-	}
-
-	s.startDownloadWorkers()
 }
 
 // runDownloads processes pending jobs until none are left or the service shuts down.

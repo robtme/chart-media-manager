@@ -1,4 +1,10 @@
-import { ArrowPathIcon, CloudArrowDownIcon, MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline'
+import {
+    ArrowDownTrayIcon,
+    ArrowPathIcon,
+    CloudArrowDownIcon,
+    MagnifyingGlassIcon,
+    XMarkIcon,
+} from '@heroicons/react/24/outline'
 import { FC, memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 
 import { Button } from '@components/common/button'
@@ -14,18 +20,20 @@ import { usePreviewControls } from '@context/preview/context'
 import { confirm } from '@utils/confirm'
 import { queueKey, resultKey } from '@utils/downloads'
 import { openExternal } from '@utils/open-external'
+import { plural } from '@utils/plural'
 import { useElapsed } from '@utils/use-elapsed'
 import { useLatest } from '@utils/use-latest'
 import { useDownloadTarget } from '@utils/use-library-choice'
 import { useQueueChart } from '@utils/use-queue-chart'
-import { LatestCharts } from '@wails/cmd/cmm/app'
+import { useRun } from '@utils/use-run'
+import { DownloadSongs, LatestCharts } from '@wails/cmd/cmm/app'
 import * as model from '@wails/pkg/model/models'
 import * as rhythmverse from '@wails/pkg/rhythmverse/models'
 
 import { AlbumSearchModal } from './album-search'
 import { MusicPanel } from './music'
-import { ResultCard, SearchField } from './result-card'
-import { allSources, search, SearchForm, searchProgress, sourcesLabel, summarizeResults } from './search'
+import { ResultGroup, SearchField } from './result-card'
+import { allSources, bulkDownloads, search, SearchForm, searchProgress, sourcesLabel, summarizeResults } from './search'
 import { SourceNotice } from './source-notice'
 import { SourcesDropdown } from './sources-dropdown'
 
@@ -53,6 +61,7 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
     const [showNonMatching, setShowNonMatching] = useState(false)
     const [showDuplicates, setShowDuplicates] = useState(false)
     const [showBlocked, setShowBlocked] = useState(false)
+    const [sortByDownloads, setSortByDownloads] = useState(false)
     const [albumModalOpen, setAlbumModalOpen] = useState(false)
     const [artist, setArtist] = useState(linkedArtist ?? '')
     const [album, setAlbum] = useState('')
@@ -68,6 +77,7 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
     // sites.
     const searchCall = useLatest()
     const queueChart = useQueueChart()
+    const run = useRun()
     const { queue } = useDownloadQueue()
     // Results already queued for this library; a failed job can be queued again.
     const queued = useMemo(
@@ -174,7 +184,10 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
         setResults(null)
         stopPreview()
 
-        submitted.current = { form: { album, albumSlug, artist, charter, query: filtering ? '' : query }, sources }
+        submitted.current = {
+            form: { album, albumSlug, artist, charter, query: filtering ? '' : query },
+            sources,
+        }
         await runSearch(1)
     }
 
@@ -189,6 +202,16 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
         }
 
         await queueChart(libraryID, result)
+    }
+
+    const handleDownloadAll = async () => {
+        const question = `Queue ${plural(bulk.length, 'chart')}? That's the recommended chart of each song shown on this page, leaving out any already in the library, blocked, known to miss your required difficulties, or queued.`
+        if (!(await confirm('Download All', question))) return
+
+        await run(() => DownloadSongs(libraryID, bulk), {
+            failure: 'Download failed',
+            success: `${plural(bulk.length, 'chart')} added to queue`,
+        })
     }
 
     const handleAlbumSelect = (selected: rhythmverse.Album) => {
@@ -218,9 +241,16 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
     const totalPages = results?.pages ?? 0
 
     const { hiddenBy, summary, visible } = useMemo(
-        () => summarizeResults(results?.results || [], sources, { showBlocked, showDuplicates, showNonMatching }),
-        [results, showBlocked, showDuplicates, showNonMatching, sources]
+        () =>
+            summarizeResults(results?.results || [], sources, {
+                showBlocked,
+                showDuplicates,
+                showNonMatching,
+                sortByDownloads,
+            }),
+        [results, showBlocked, showDuplicates, showNonMatching, sortByDownloads, sources]
     )
+    const bulk = useMemo(() => bulkDownloads(visible, queued), [queued, visible])
 
     useEffect(() => {
         if (!pendingSearch.current) return
@@ -336,6 +366,16 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
                         <div className="pb-1">
                             <CheckboxField checked={showBlocked} label="Show blocked" onChange={setShowBlocked} />
                         </div>
+                        <div
+                            className="pb-1"
+                            title="Orders this page; only RhythmVerse counts downloads, so Chorus charts come after"
+                        >
+                            <CheckboxField
+                                checked={sortByDownloads}
+                                label="Most downloads first"
+                                onChange={setSortByDownloads}
+                            />
+                        </div>
                     </div>
                 </form>
             </div>
@@ -375,17 +415,28 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
                                         {updating}
                                     </h2>
                                 )}
-                                {latest && (
+                                <div className="flex shrink-0 gap-2">
                                     <Button
-                                        icon={<ArrowPathIcon aria-hidden="true" className="h-4 w-4" />}
-                                        loading={searching}
-                                        onClick={() => void fetchLatest(1, true)}
+                                        disabled={searching || !libraryID || bulk.length === 0}
+                                        icon={<ArrowDownTrayIcon aria-hidden="true" className="h-4 w-4" />}
+                                        onClick={() => void handleDownloadAll()}
                                         size="sm"
                                         variant="secondary"
                                     >
-                                        Refresh
+                                        Download all ({bulk.length})
                                     </Button>
-                                )}
+                                    {latest && (
+                                        <Button
+                                            icon={<ArrowPathIcon aria-hidden="true" className="h-4 w-4" />}
+                                            loading={searching}
+                                            onClick={() => void fetchLatest(1, true)}
+                                            size="sm"
+                                            variant="secondary"
+                                        >
+                                            Refresh
+                                        </Button>
+                                    )}
+                                </div>
                             </div>
 
                             {/* The current page stays up, faded, until the next one arrives. */}
@@ -400,11 +451,11 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
                                         key={resultKey(song)}
                                         title={libraryID ? undefined : 'Create a library to download charts into'}
                                     >
-                                        <ResultCard
+                                        <ResultGroup
                                             disabled={searching || !libraryID}
                                             onDownload={(s) => void handleDownload(s)}
                                             onSearch={searchFor}
-                                            queued={queued.has(queueKey(song))}
+                                            queued={queued}
                                             song={song}
                                         />
                                     </div>

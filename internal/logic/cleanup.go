@@ -209,6 +209,16 @@ func (s *Service) cleanupLocal(ctx context.Context, settings *model.Settings, li
 	return ctx.Err() //nolint:wrapcheck // A stopped cleanup reports the cancellation as is.
 }
 
+// difficultyCount counts the difficulties a song charts by hand; Instruments also lists the generated ones.
+func difficultyCount(song *model.Song) int {
+	count := 0
+	for _, diffs := range song.Instruments {
+		count += len(diffs)
+	}
+
+	return count - len(song.Generated)
+}
+
 // handCharted reports whether a has none of its difficulties generated but charts by hand every one
 // generated for b.
 func handCharted(a *model.Song, b *model.Song) bool {
@@ -320,7 +330,8 @@ func identifySongsToArchive(settings *model.Settings, songs []*model.Song, inval
 }
 
 // isBetter reports whether candidate is a better copy to keep than current: one that can't be archived,
-// then one meeting the requirements, hand-charted over generated, higher ranked, and not a WaveGroup release.
+// then one meeting the requirements, hand-charted over generated, higher ranked, charting more difficulties by
+// hand, and not a WaveGroup release.
 func isBetter(settings *model.Settings, candidate *model.Song, candidateArchivable bool, current *model.Song, currentArchivable bool) bool {
 	// Prefer the copy that can't be archived, as it stays either way.
 	if candidateArchivable != currentArchivable {
@@ -346,6 +357,11 @@ func isBetter(settings *model.Settings, candidate *model.Song, candidateArchivab
 	currentScore := scoreSong(settings, current)
 	if candidateScore != currentScore {
 		return candidateScore > currentScore
+	}
+
+	// Unranked copies, such as two custom charts, are judged by how much they chart.
+	if candidateCharted, currentCharted := difficultyCount(candidate), difficultyCount(current); candidateCharted != currentCharted {
+		return candidateCharted > currentCharted
 	}
 
 	// WaveGroup releases lose ties.

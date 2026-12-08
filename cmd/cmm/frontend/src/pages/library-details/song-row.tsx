@@ -94,10 +94,9 @@ export const SongRow: FC<SongRowProps> = ({
                     songID={song.id}
                 />
             </td>
-            {/* The name over "artist · album", as music apps do. w-full with max-w-0 gives the cell the spare width
-          and lets it truncate to fit, so a long name can't stretch the table. Grouped by album, the header
-          already says the artist and album. */}
-            <td className="w-full max-w-0 px-3 py-2">
+            {/* The name over "artist · album", as music apps do. Grouped by album, the header already says the
+          artist and album. */}
+            <td className="px-3 py-2">
                 <div
                     className="truncate text-sm font-medium text-gray-900 dark:text-gray-100"
                     title={stripTags(song.name)}
@@ -146,7 +145,7 @@ export const SongRow: FC<SongRowProps> = ({
                 )}
             </td>
             <td className="whitespace-nowrap px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
-                <div className="max-w-48 truncate" title={stripTags(song.charter || 'Unknown')}>
+                <div className="truncate" title={stripTags(song.charter || 'Unknown')}>
                     <RichText text={song.charter || 'Unknown'} />
                 </div>
             </td>

@@ -155,6 +155,24 @@ func TestIsBetter(t *testing.T) {
 			current:   model.Song{Icon: "good", Instruments: map[string][]string{"Single": {"Expert"}}},
 			expected:  true,
 		},
+		{
+			name:      "unranked copies: more difficulties wins",
+			candidate: model.Song{Instruments: map[string][]string{"Single": {"Easy", "Medium", "Hard", "Expert"}, "Drums": {"Expert"}}},
+			current:   model.Song{Instruments: map[string][]string{"Single": {"Expert"}}},
+			expected:  true,
+		},
+		{
+			name:      "generated difficulties don't count",
+			candidate: model.Song{Generated: []string{"EasySingle", "MediumSingle", "HardSingle"}, Instruments: map[string][]string{"Single": {"Easy", "Medium", "Hard", "Expert"}}},
+			current:   model.Song{Instruments: map[string][]string{"Single": {"Expert"}}},
+			expected:  false,
+		},
+		{
+			name:      "ranking beats more difficulties",
+			candidate: model.Song{Instruments: map[string][]string{"Single": {"Easy", "Medium", "Hard", "Expert"}}},
+			current:   model.Song{Icon: "good", Instruments: map[string][]string{"Single": {"Expert"}}},
+			expected:  false,
+		},
 	}
 
 	settings.IconRankings["best"] = 100
