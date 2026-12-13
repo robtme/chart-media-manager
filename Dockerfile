@@ -23,7 +23,7 @@ FROM debian:trixie-slim
 # The deps needed to fetch + extract the Onyx AppImage, and the GUI libraries Onyx links against even
 # when run headless.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bash ca-certificates libfontconfig1 libfreetype6 libgl1 libx11-6 wget \
+    && apt-get install -y --no-install-recommends bash ca-certificates libfontconfig1 libfreetype6 libgl1 libpangocairo-1.0-0 libpangoxft-1.0-0 libx11-6 wget \
     && rm -rf /var/lib/apt/lists/*
 
 # Bake Onyx in. The AppImage is extracted at build time so it runs without FUSE at runtime.
