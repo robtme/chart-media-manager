@@ -10,7 +10,7 @@ env:
   NODE_OPTIONS: "--max-old-space-size=4096"
 
 jobs:
-  build:
+  desktop:
     name: Build (${{ matrix.platform }})
     strategy:
       # A failure on one platform shouldn't cancel the others.
@@ -102,11 +102,64 @@ jobs:
           name: ${{ runner.os }}
           path: cmd/cmm/dist/*
 
-  # Publishes only once every platform has built, so a release never lacks an OS's asset or the
-  # checksums the updater verifies downloads against.
+  # Headless CLI, cross-compiled without cgo. Its asset names end in the arch, never an updater
+  # suffix, so they can't shadow the app zips. Each zip holds the bare `cmm` binary.
+  cli:
+    name: Build (CLI)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # The version flows into -ldflags, so only a plain semver tag is accepted.
+      - name: Resolve version
+        id: version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          version=vDEV
+          if [ "$REF_TYPE" = "tag" ]; then
+            if ! printf '%s' "$REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+              echo "::error::Invalid tag '$REF_NAME'; expected a semver tag like v1.2.3"
+              exit 1
+            fi
+            version="$REF_NAME"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          for target in darwin:macOS:amd64 darwin:macOS:arm64 linux:Linux:amd64 linux:Linux:arm64 windows:Windows:amd64; do
+            IFS=: read -r os label arch <<< "$target"
+            bin=cmm
+            [ "$os" = windows ] && bin=cmm.exe
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "$bin" ./cmd/cli
+            zip -q "dist/chart-media-manager-cli-$VERSION-$label-$arch.zip" "$bin"
+            rm "$bin"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CLI
+          path: dist/*
+
+  # Publishes only once every platform and the CLI have built, so a release never lacks an asset or
+  # the checksums the updater verifies downloads against.
   release:
     name: Release
-    needs: build
+    needs: [desktop, cli]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
