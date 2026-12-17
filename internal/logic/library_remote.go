@@ -39,7 +39,7 @@ type syncPlan struct {
 // manifest link serves a manifest.
 func (s *Service) CheckRemoteLibrary(ctx context.Context, link string) error {
 	if isManifestURL(link) {
-		_, _, err := fetchManifestURL(ctx, link, "")
+		_, _, err := getManifest(ctx, link, "")
 
 		return err
 	}
@@ -78,12 +78,12 @@ func (s *Service) DownloadRemoteSong(ctx context.Context, libraryID string, song
 		return fmt.Errorf("sync already in progress for library %s", libraryID)
 	}
 
-	fetch, err := b.fetcher(ctx)
+	downloader, err := b.downloader(ctx)
 	if err != nil {
 		return err
 	}
 
-	if _, err = s.ingest(ctx, library, deliverLocal, nil, []ingestSource{fetch.source(song)}); err != nil {
+	if _, err = s.ingest(ctx, library, deliverLocal, nil, []ingestSource{downloader.source(song)}); err != nil {
 		return fmt.Errorf("download song: %w", err)
 	}
 
@@ -132,7 +132,7 @@ func (s *Service) SyncLibrary(ctx context.Context, libraryID string, force bool,
 		return err
 	}
 
-	fetch, err := b.fetcher(syncCtx)
+	downloader, err := b.downloader(syncCtx)
 	if err != nil {
 		return err
 	}
@@ -142,7 +142,7 @@ func (s *Service) SyncLibrary(ctx context.Context, libraryID string, force bool,
 		return err
 	}
 
-	plan := s.planSync(catalog, localSongs, s.settings.Load().MinRequirements, fetch.fromOrigin)
+	plan := s.planSync(catalog, localSongs, s.settings.Load().MinRequirements, downloader.fromOrigin)
 	plan.download = slices.DeleteFunc(plan.download, func(song *model.Song) bool {
 		_, failed := s.failedOrigins.Load(failedOriginKey(libraryID, song))
 
@@ -183,17 +183,7 @@ func (s *Service) SyncLibrary(ctx context.Context, libraryID string, force bool,
 		}
 	}
 
-	// Songs that did download still get organized when others failed.
-	downloadErr := s.downloadRemoteSongs(syncCtx, fetch, library, plan.download, outdated, onProgress)
-
-	// New songs land as "Artist - Name"; organizing puts them where the pattern says, as cleanup does.
-	if settings := s.settings.Load(); settings.OrganizeAutomatically && len(plan.download) > 0 && syncCtx.Err() == nil {
-		if err = s.organizeLibrary(ctx, libraryID, settings.FolderOrganizationPattern); err != nil {
-			s.logger.Error().Err(err).Str("libraryID", libraryID).Msg("Failed to automatically organize library after sync")
-		}
-	}
-
-	return downloadErr
+	return s.downloadRemoteSongs(syncCtx, downloader, library, plan.download, outdated, onProgress)
 }
 
 // chartsMore reports whether a charts a difficulty b lacks.
@@ -212,7 +202,7 @@ func chartsMore(a *model.Song, b *model.Song) bool {
 // downloadRemoteSongs ingests songs from the library's remote or server a few at a time, reporting progress as
 // each finishes. A failed song is logged and skipped, and counted in the returned error. A downloaded song
 // replaces the outdated local copy with its key.
-func (s *Service) downloadRemoteSongs(ctx context.Context, fetch songFetcher, library *model.Library, songs []*model.Song, outdated map[string]*model.Song, onProgress model.ProgressFunc) error {
+func (s *Service) downloadRemoteSongs(ctx context.Context, downloader songDownloader, library *model.Library, songs []*model.Song, outdated map[string]*model.Song, onProgress model.ProgressFunc) error {
 	// Enough parallelism to hide latency without overwhelming the sharing server.
 	const maxWorkers = 4
 
@@ -241,7 +231,7 @@ func (s *Service) downloadRemoteSongs(ctx context.Context, fetch songFetcher, li
 					return
 				}
 
-				_, err := s.ingest(ctx, library, deliverLocal, nil, []ingestSource{fetch.source(song)})
+				_, err := s.ingest(ctx, library, deliverLocal, nil, []ingestSource{downloader.source(song)})
 				results <- syncResult{song: song, err: err}
 			}
 		})
@@ -297,9 +287,9 @@ func failedOriginKey(libraryID string, song *model.Song) string {
 	return libraryID + "|" + song.DownloadURL + "|" + song.DownloadHash
 }
 
-// fetchOrigin downloads a shared song into dir from Chorus's mirror, which holds the exact chart the
+// downloadOrigin downloads a shared song into dir from Chorus's mirror, which holds the exact chart the
 // owner downloaded, or else from the charter's own host, whose file may have changed since.
-func (s *Service) fetchOrigin(ctx context.Context, song *model.Song, dir string) error {
+func (s *Service) downloadOrigin(ctx context.Context, song *model.Song, dir string) error {
 	link := originURL(song)
 
 	if hasMirror(song) {
@@ -335,7 +325,7 @@ func (s *Service) fetchOrigin(ctx context.Context, song *model.Song, dir string)
 // unchanged since etag.
 func (s *Service) findManifest(ctx context.Context, link string, etag string) (*model.LibraryManifest, string, error) {
 	if isManifestURL(link) {
-		return fetchManifestURL(ctx, link, etag)
+		return getManifest(ctx, link, etag)
 	}
 
 	remote, err := newRemoteClient(link)
@@ -413,7 +403,7 @@ func isPublicHTTPS(link string) bool {
 
 // matchOwnerChart regenerates a local copy's generated difficulties to match its owner's, then
 // re-indexes it. A chart that still differs was edited by its owner (or generated by another version),
-// which its origin can't reproduce, so it's left as it is. Only .chart songs have generated sections.
+// which its origin can't reproduce, so it's left as it is.
 func (s *Service) matchOwnerChart(ctx context.Context, library *model.Library, localCopy *model.Song, owner *model.Song) {
 	log := s.logger.With().Str("song", localCopy.Name).Logger()
 
@@ -434,7 +424,7 @@ func (s *Service) matchOwnerChart(ctx context.Context, library *model.Library, l
 		log.Warn().Err(err).Msg("Failed to re-index song after matching its owner's chart")
 	}
 
-	notesPath, _ := findFold(dir, notesChart)
+	notesPath, _ := findNotes(dir)
 
 	if chartHash(notesPath) != owner.ChartHash {
 		log.Info().Msg("Chart differs from its owner's in ways its download link can't reproduce; keeping it")
@@ -459,7 +449,7 @@ func newRemoteClient(link string) (*client.Client, error) {
 // a host's quota), from the share itself through fallback, unless it's nil. The copy keeps the origin's
 // keys, so it can be shared on, and takes the owner's metadata and generated difficulties, so the next
 // sync matches it.
-func (s *Service) originSource(song *model.Song, fallback songFetch) ingestSource {
+func (s *Service) originSource(song *model.Song, fallback downloadSong) ingestSource {
 	return ingestSource{
 		name: song.Name,
 		stage: func(ctx context.Context, dir string) error {
@@ -474,11 +464,11 @@ func (s *Service) originSource(song *model.Song, fallback songFetch) ingestSourc
 				return err
 			}
 
-			return fetchedSource(song, fallback).stage(ctx, dir)
+			return downloadedSource(song, fallback).stage(ctx, dir)
 		},
 		finish: func(dir string) error {
-			origin := model.SearchResult{Source: song.DownloadSource, MD5: song.DownloadHash, HostURL: song.DownloadURL}
-			if err := s.updateMetadataAfterDownload(dir, origin); err != nil {
+			origin := model.Listing{Source: song.DownloadSource, MD5: song.DownloadHash, HostURL: song.DownloadURL}
+			if err := s.updateMetadataAfterDownload(dir, model.SearchResult{}, origin); err != nil {
 				return err
 			}
 
@@ -496,8 +486,9 @@ func (s *Service) originSource(song *model.Song, fallback songFetch) ingestSourc
 				return err
 			}
 
+			// The song is still worth keeping; matchOwnerChart reports the chart that differs.
 			if err = matchGenerated(filepath.Dir(paths[0]), song.Generated); err != nil {
-				return fmt.Errorf("match the owner's generated difficulties: %w", err)
+				s.logger.Warn().Err(err).Str("song", song.Name).Msg("Failed to match the owner's generated difficulties")
 			}
 
 			return nil
@@ -648,7 +639,7 @@ func sameOrigin(a *model.Song, b *model.Song) bool {
 // stageOrigin fetches song from its origin and converts it, refusing a pack so the caller can fall back
 // when it has a share.
 func (s *Service) stageOrigin(ctx context.Context, song *model.Song, dir string) error {
-	if err := s.fetchOrigin(ctx, song, dir); err != nil {
+	if err := s.downloadOrigin(ctx, song, dir); err != nil {
 		return err
 	}
 

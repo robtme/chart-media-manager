@@ -30,9 +30,9 @@ func countSongINIs(t *testing.T, root string) int {
 
 func TestFormatFolderName(t *testing.T) {
 	tests := []struct {
-		song    model.Song
 		name    string
 		pattern string
+		song    model.Song
 		want    string
 	}{
 		{
@@ -52,21 +52,21 @@ func TestFormatFolderName(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := formatFolderName(tt.pattern, &tt.song); got != tt.want {
-				t.Errorf("formatFolderName = %q, want %q", got, tt.want)
+				t.Errorf("formatFolderName(%q) = %q, want %q", tt.pattern, got, tt.want)
 			}
 		})
 	}
 }
 
 func TestOrganizeLibrary(t *testing.T) {
+	// Each case's wantINI is where the song.ini should land, relative to the library ("" skips the check);
+	// blocked puts a file where the artist folder belongs, so the move fails and must be reported.
 	tests := []struct {
-		name string
-		dir  string
-		ini  string
-		// wantINI is where the song.ini should land, relative to the library; "" skips the check.
-		wantINI string
-		// blocked puts a file where the artist folder belongs, so the move fails and must be reported.
 		blocked bool
+		dir     string
+		ini     string
+		name    string
+		wantINI string
 	}{
 		{
 			// The default pattern can target a folder inside the song's own, which mustn't recurse forever.
@@ -158,7 +158,7 @@ func TestOrganizeLibrary(t *testing.T) {
 	})
 
 	// A server library's synced folder can be organized, and organizing survives later syncs: sync matches
-	// songs by metadata, not folder. With organizeAutomatically on, a sync organizes what it downloads.
+	// songs by metadata, not folder, and places what it downloads by the pattern.
 	t.Run("synced library", func(t *testing.T) {
 		ctx := context.Background()
 		server, serverLib, client, mirror := newServerPair(t, true)
@@ -191,9 +191,6 @@ func TestOrganizeLibrary(t *testing.T) {
 		if err := server.IndexLibrary(ctx, serverLib.ID); err != nil {
 			t.Fatal(err)
 		}
-
-		settings.OrganizeAutomatically = true
-		client.settings.Store(&settings)
 
 		var downloaded []string
 

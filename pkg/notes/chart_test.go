@@ -1,9 +1,7 @@
-package chart
+package notes
 
 import (
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -38,22 +36,11 @@ const fullChart = `[Song]
 }
 `
 
-func writeChart(t *testing.T, content string) string {
-	t.Helper()
-
-	chartPath := filepath.Join(t.TempDir(), "notes.chart")
-	if err := os.WriteFile(chartPath, []byte(content), 0o644); err != nil {
-		t.Fatalf("write chart file: %v", err)
-	}
-
-	return chartPath
-}
-
-func TestSequences(t *testing.T) {
+func TestChartSequences(t *testing.T) {
 	tests := []struct {
-		want    map[string][]string
-		name    string
 		content string
+		name    string
+		want    map[string][]string
 	}{
 		{name: "every difficulty charted", content: fullChart, want: map[string][]string{"Single": {"Easy", "Expert", "Hard", "Medium"}}},
 		{
@@ -86,9 +73,9 @@ func TestSequences(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sequences, err := Sequences(writeChart(t, tt.content))
+			sequences, err := chartSequences([]byte(tt.content))
 			if err != nil {
-				t.Fatalf("Sequences failed: %v", err)
+				t.Fatalf("chartSequences failed: %v", err)
 			}
 
 			got := make(map[string][]string, len(sequences))
@@ -97,32 +84,12 @@ func TestSequences(t *testing.T) {
 			}
 
 			if !maps.EqualFunc(got, tt.want, slices.Equal) {
-				t.Fatalf("Sequences difficulties = %v, want %v", got, tt.want)
+				t.Fatalf("chartSequences difficulties = %v, want %v", got, tt.want)
 			}
 
 			if single := sequences["Single"]; tt.content == fullChart && (single["Expert"] != single["Hard"] || single["Hard"] == single["Medium"]) {
 				t.Errorf("identical sections should compare equal and different ones unequal: %q", single)
 			}
 		})
-	}
-}
-
-func TestSectionParts(t *testing.T) {
-	tests := []struct {
-		section, diff, inst string
-		ok                  bool
-	}{
-		{section: "HardSingle", diff: "Hard", inst: "Single", ok: true},
-		{section: "EasyDoubleBass", diff: "Easy", inst: "DoubleBass", ok: true},
-		{section: "ExpertKeyboard", diff: "Expert", inst: "Keyboard", ok: true},
-		{section: "Events"},
-		{section: "HardBanjo"},
-	}
-
-	for _, tt := range tests {
-		diff, inst, ok := SectionParts(tt.section)
-		if diff != tt.diff || inst != tt.inst || ok != tt.ok {
-			t.Errorf("SectionParts(%q) = %q, %q, %v, want %q, %q, %v", tt.section, diff, inst, ok, tt.diff, tt.inst, tt.ok)
-		}
 	}
 }

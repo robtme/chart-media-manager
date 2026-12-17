@@ -205,51 +205,79 @@ func TestOriginSource(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, link := range map[string]string{
-		"dead link":         "https://example.com/gone.zip",
-		"pack":              "https://example.com/pack.zip",
-		"needs Onyx":        "https://example.com/song.con",
-		"not a public host": "http://127.0.0.1/song.zip",
-	} {
-		dir = t.TempDir()
-		fallback := s.originSource(&model.Song{Name: "Shared", DownloadURL: link}, func(_ context.Context, _ string, dst io.Writer) error {
-			_, err := dst.Write(archived.Bytes())
+	tests := []struct {
+		link string
+		name string
+	}{
+		{name: "dead link", link: "https://example.com/gone.zip"},
+		{name: "pack", link: "https://example.com/pack.zip"},
+		{name: "needs Onyx", link: "https://example.com/song.con"},
+		{name: "not a public host", link: "http://127.0.0.1/song.zip"},
+	}
 
-			return err
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			fallback := s.originSource(&model.Song{Name: "Shared", DownloadURL: tt.link}, func(_ context.Context, _ string, dst io.Writer) error {
+				_, err := dst.Write(archived.Bytes())
+
+				return err
+			})
+
+			if err := fallback.stage(context.Background(), dir); err != nil {
+				t.Fatalf("stage = %v, want the share's copy", err)
+			}
+
+			if paths, _ := findSongINIs(dir); len(paths) != 1 || !fileExists(filepath.Join(dir, "notes.chart")) {
+				t.Errorf("staged %v, want only the share's copy", paths)
+			}
 		})
-
-		if err = fallback.stage(context.Background(), dir); err != nil {
-			t.Errorf("%s: %v, want the share's copy", name, err)
-
-			continue
-		}
-
-		if paths, _ := findSongINIs(dir); len(paths) != 1 || !fileExists(filepath.Join(dir, "notes.chart")) {
-			t.Errorf("%s: staged %v, want only the share's copy", name, paths)
-		}
 	}
 }
 
-// Origin links come from the share, so only public https hosts and real MD5s are used.
+// Origin links come from the share, so only public https hosts are used.
 func TestOriginURL(t *testing.T) {
-	for link, want := range map[string]bool{
-		"https://drive.google.com/file/d/x": true,
-		"http://drive.google.com/file/d/x":  false,
-		"https://127.0.0.1/x":               false,
-		"https://[::1]/x":                   false,
-		"https://localhost/x":               false,
-		"https://nas.local/x":               false,
-		"/download/x":                       false,
-	} {
-		if got := originURL(&model.Song{DownloadURL: link}) != ""; got != want {
-			t.Errorf("originURL(%q) accepted = %t, want %t", link, got, want)
-		}
+	tests := []struct {
+		link string
+		name string
+		want bool
+	}{
+		{name: "public https", link: "https://drive.google.com/file/d/x", want: true},
+		{name: "plain http", link: "http://drive.google.com/file/d/x"},
+		{name: "IPv4 loopback", link: "https://127.0.0.1/x"},
+		{name: "IPv6 loopback", link: "https://[::1]/x"},
+		{name: "localhost", link: "https://localhost/x"},
+		{name: "mDNS host", link: "https://nas.local/x"},
+		{name: "relative path", link: "/download/x"},
 	}
 
-	for hash, want := range map[string]bool{"0123456789abcdef0123456789ABCDEF": true, "../x?y=": false, "abc": false} {
-		if got := hasMirror(&model.Song{DownloadSource: model.SourceChorus, DownloadHash: hash}); got != want {
-			t.Errorf("hasMirror(%q) = %t, want %t", hash, got, want)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := originURL(&model.Song{DownloadURL: tt.link}) != ""; got != tt.want {
+				t.Errorf("originURL(%q) accepted = %t, want %t", tt.link, got, tt.want)
+			}
+		})
+	}
+}
+
+// Mirror hashes come from the share, so only real MD5s are used.
+func TestHasMirror(t *testing.T) {
+	tests := []struct {
+		hash string
+		name string
+		want bool
+	}{
+		{name: "MD5", hash: "0123456789abcdef0123456789ABCDEF", want: true},
+		{name: "path", hash: "../x?y="},
+		{name: "too short", hash: "abc"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := hasMirror(&model.Song{DownloadSource: model.SourceChorus, DownloadHash: tt.hash}); got != tt.want {
+				t.Errorf("hasMirror(%q) = %t, want %t", tt.hash, got, tt.want)
+			}
+		})
 	}
 }
 
@@ -291,12 +319,12 @@ func TestPlanSync(t *testing.T) {
 	}
 
 	if !slices.Equal(outdated, []string{"Updated", "File"}) || len(plan.download) != 2 {
-		t.Errorf("outdated = %v, download = %d; want Updated and File replaced", outdated, len(plan.download))
+		t.Errorf("outdated = %v, download = %d, want Updated and File replaced", outdated, len(plan.download))
 	}
 
 	// Without origin downloads, every copy is judged as a file again.
 	if plan = s.planSync(remote, local, nil, false); len(plan.differs) != 0 || len(plan.outdated) != 5 {
-		t.Errorf("without fromOrigin: differs = %d, outdated = %d; want 0 and 5", len(plan.differs), len(plan.outdated))
+		t.Errorf("without fromOrigin: differs = %d, outdated = %d, want 0 and 5", len(plan.differs), len(plan.outdated))
 	}
 
 	// A synced copy is replaced when its source gains difficulties, as when they're generated on the
@@ -396,33 +424,49 @@ func TestMatchOwnerChart(t *testing.T) {
 
 	plainHash := onlySong(t, s, lib.ID).ChartHash
 
-	for _, owner := range []*model.Song{
-		{Generated: allGenerated, ChartHash: generatedHash},
-		{ChartHash: plainHash},
-	} {
-		s.matchOwnerChart(ctx, lib, onlySong(t, s, lib.ID), owner)
+	// The cases run in order: the copy is regenerated to match, then stripped back.
+	tests := []struct {
+		name  string
+		owner *model.Song
+	}{
+		{name: "owner generated", owner: &model.Song{Generated: allGenerated, ChartHash: generatedHash}},
+		{name: "owner did not generate", owner: &model.Song{ChartHash: plainHash}},
+	}
 
-		if got := onlySong(t, s, lib.ID); got.ChartHash != owner.ChartHash || !slices.Equal(got.Generated, owner.Generated) {
-			t.Errorf("owner generated %v: copy has %v (hash match %t)", owner.Generated, got.Generated, got.ChartHash == owner.ChartHash)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s.matchOwnerChart(ctx, lib, onlySong(t, s, lib.ID), tt.owner)
+
+			if got := onlySong(t, s, lib.ID); got.ChartHash != tt.owner.ChartHash || !slices.Equal(got.Generated, tt.owner.Generated) {
+				t.Errorf("owner generated %v: copy has %v (hash match %t)", tt.owner.Generated, got.Generated, got.ChartHash == tt.owner.ChartHash)
+			}
+		})
 	}
 }
 
 func TestIsPublicHTTPS(t *testing.T) {
-	for link, want := range map[string]bool{
-		"https://example.com/x":    true,
-		"https://example.com./x":   true,
-		"https://127.0.0.1/x":      false,
-		"https://2130706433/x":     false,
-		"https://0x7f000001/x":     false,
-		"https://0x7f.0.0.1/x":     false,
-		"https://localhost./x":     false,
-		"http://example.com/x":     false,
-		"https://example.com1.io/": true,
-	} {
-		if got := isPublicHTTPS(link); got != want {
-			t.Errorf("isPublicHTTPS(%q) = %t, want %t", link, got, want)
-		}
+	tests := []struct {
+		link string
+		name string
+		want bool
+	}{
+		{name: "public host", link: "https://example.com/x", want: true},
+		{name: "fully qualified host", link: "https://example.com./x", want: true},
+		{name: "dotted IPv4", link: "https://127.0.0.1/x"},
+		{name: "decimal IPv4", link: "https://2130706433/x"},
+		{name: "hex IPv4", link: "https://0x7f000001/x"},
+		{name: "hex dotted IPv4", link: "https://0x7f.0.0.1/x"},
+		{name: "fully qualified localhost", link: "https://localhost./x"},
+		{name: "plain http", link: "http://example.com/x"},
+		{name: "digits in a label", link: "https://example.com1.io/", want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isPublicHTTPS(tt.link); got != tt.want {
+				t.Errorf("isPublicHTTPS(%q) = %t, want %t", tt.link, got, tt.want)
+			}
+		})
 	}
 }
 
@@ -445,7 +489,7 @@ func TestDownloadRemoteSongs(t *testing.T) {
 		t.Fatalf("indexed %d songs (%v), want 1", len(old), err)
 	}
 
-	fetch := songFetcher{source: func(song *model.Song) ingestSource {
+	downloader := songDownloader{source: func(song *model.Song) ingestSource {
 		return ingestSource{name: song.Name, stage: func(_ context.Context, dir string) error {
 			cancel()
 
@@ -459,9 +503,9 @@ func TestDownloadRemoteSongs(t *testing.T) {
 	outdated := map[string]*model.Song{model.SongKey("X", "A", ""): old[0]}
 	progress := 0
 
-	err = s.downloadRemoteSongs(ctx, fetch, lib, []*model.Song{{Artist: "X", Name: "A"}}, outdated, func(int, int, string) { progress++ })
+	err = s.downloadRemoteSongs(ctx, downloader, lib, []*model.Song{{Artist: "X", Name: "A"}}, outdated, func(int, int, string) { progress++ })
 	if !errors.Is(err, context.Canceled) || progress != 1 {
-		t.Fatalf("err = %v, progress = %d; want a stopped sync that counted the song in flight", err, progress)
+		t.Fatalf("err = %v, progress = %d, want a stopped sync that counted the song in flight", err, progress)
 	}
 
 	if dirExists(old[0].Directory) {

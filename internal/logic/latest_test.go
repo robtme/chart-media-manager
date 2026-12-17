@@ -16,10 +16,10 @@ func TestLatestCharts(t *testing.T) {
 	settings := s.settings.Load()
 
 	saved := &latestCharts{
-		FetchedAt:   time.Now(),
 		Fingerprint: latestFingerprint(settings),
-		Results:     []model.SearchResult{{Source: model.SourceChorus, SourceID: "1", Title: "Wall", Artist: "Good Kid"}},
 		Pages:       1,
+		Results:     []model.SearchResult{{Listings: []model.Listing{{Source: model.SourceChorus, SourceID: "1"}}, Title: "Wall", Artist: "Good Kid"}},
+		SearchedAt:  time.Now(),
 	}
 	if err := writeLatestCache(s.latestPath, saved); err != nil {
 		t.Fatal(err)
@@ -39,5 +39,16 @@ func TestLatestCharts(t *testing.T) {
 
 	if latestFingerprint(&changed) == saved.Fingerprint {
 		t.Fatal("changing requirements kept the fingerprint, so a stale cache would be served")
+	}
+}
+
+func TestReadLatestCache(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "latest-charts.json")
+	if err := writeLatestCache(path, &latestCharts{Results: []model.SearchResult{{Title: "Wall"}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if cached := readLatestCache(path); cached != nil {
+		t.Fatalf("readLatestCache = %+v, want a cold start for results without listings", cached)
 	}
 }

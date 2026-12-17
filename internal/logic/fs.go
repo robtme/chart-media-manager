@@ -221,6 +221,20 @@ func findFold(dir string, name string) (string, bool) {
 	return exact, false
 }
 
+// findNotes returns a song folder's notes file and whether it's a notes.mid: a song has one, and
+// notes.chart wins when both exist. The path is empty when there's neither.
+func findNotes(dir string) (string, bool) {
+	if path, ok := findFold(dir, notesChart); ok {
+		return path, false
+	}
+
+	if path, ok := findFold(dir, notesMid); ok {
+		return path, true
+	}
+
+	return "", false
+}
+
 // findSongINIs returns every song.ini under root, matched case-insensitively.
 func findSongINIs(root string) ([]string, error) {
 	var paths []string

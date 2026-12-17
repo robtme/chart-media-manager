@@ -80,7 +80,7 @@ func downloadFile(ctx context.Context, client *http.Client, link string, title s
 		return fmt.Errorf("create download file: %w", err)
 	}
 
-	hostFileName, isHTML, err := fetchFromHost(ctx, client, link, file)
+	hostFileName, isHTML, err := streamFromHost(ctx, client, link, file)
 	if closeErr := file.Close(); err == nil && closeErr != nil {
 		err = fmt.Errorf("close download: %w", closeErr)
 	}
@@ -181,9 +181,9 @@ func dropboxDirectURL(shareURL string) (string, string, error) {
 	return u.String(), name, nil
 }
 
-// fetchFromHost streams a download from link's host into dst, returning the file name the host
+// streamFromHost streams a download from link's host into dst, returning the file name the host
 // reported, if any, and whether the body is an HTML page.
-func fetchFromHost(ctx context.Context, client *http.Client, link string, dst io.Writer) (string, bool, error) {
+func streamFromHost(ctx context.Context, client *http.Client, link string, dst io.Writer) (string, bool, error) {
 	switch downloadHost(link) {
 	case hostDropbox:
 		directURL, name, err := dropboxDirectURL(link)

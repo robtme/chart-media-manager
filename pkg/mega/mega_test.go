@@ -18,6 +18,7 @@ import (
 	"testing"
 )
 
+// b64 encodes b as MEGA does: unpadded URL-safe base64.
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 func TestParseLink(t *testing.T) {
@@ -25,12 +26,12 @@ func TestParseLink(t *testing.T) {
 	folderKey := b64(bytes.Repeat([]byte{2}, aesKeySize))
 
 	tests := []struct {
-		name   string
-		url    string
-		handle string
-		sub    string
-		folder bool
 		bad    bool
+		folder bool
+		handle string
+		name   string
+		sub    string
+		url    string
 	}{
 		{name: "file", url: "https://mega.nz/file/abc#" + fileKey, handle: "abc"},
 		{name: "legacy file", url: "http://mega.nz/#!abc!" + fileKey, handle: "abc"},
@@ -57,7 +58,7 @@ func TestParseLink(t *testing.T) {
 			}
 
 			if err != nil || l.handle != tt.handle || l.folder != tt.folder || l.sub != tt.sub {
-				t.Fatalf("parseLink = %+v, %v; want handle %q folder %v sub %q", l, err, tt.handle, tt.folder, tt.sub)
+				t.Fatalf("parseLink = %+v, %v, want handle %q folder %v sub %q", l, err, tt.handle, tt.folder, tt.sub)
 			}
 		})
 	}
@@ -179,7 +180,7 @@ func TestFolderNodes(t *testing.T) {
 
 	for sub, want := range map[string]string{"": "Song/song.ini", "sub": "song.ini", "ini": "song.ini"} {
 		if got, ok := nodePath(nodes, ini, sub); !ok || got != want {
-			t.Errorf("nodePath(sub %q) = %q, %v; want %q", sub, got, ok, want)
+			t.Errorf("nodePath(sub %q) = %q, %v, want %q", sub, got, ok, want)
 		}
 	}
 
@@ -188,7 +189,7 @@ func TestFolderNodes(t *testing.T) {
 	}
 }
 
-func TestFetchFile(t *testing.T) {
+func TestDownloadFile(t *testing.T) {
 	raw := bytes.Repeat([]byte{9}, fileKeySize)
 	key, iv := fileKey(raw)
 	plain := []byte("[song]\nname = Test\n")
@@ -201,7 +202,7 @@ func TestFetchFile(t *testing.T) {
 	defer server.Close()
 
 	dest := filepath.Join(t.TempDir(), "Song", "song.ini")
-	if err := fetchFile(context.Background(), server.Client(), server.URL, key, iv, dest); err != nil {
+	if err := downloadFile(context.Background(), server.Client(), server.URL, key, iv, dest); err != nil {
 		t.Fatal(err)
 	}
 
@@ -212,8 +213,8 @@ func TestFetchFile(t *testing.T) {
 
 func TestSafeName(t *testing.T) {
 	tests := []struct {
-		name string
 		in   string
+		name string
 		want string
 	}{
 		{name: "slash", in: "AC/DC", want: "ACDC"},

@@ -42,7 +42,7 @@ const (
 // cachedArt returns key's album art thumbnail from the disk cache, or fetches, shrinks and caches it. A
 // ttl of 0 never expires, for keys that change when the art does. "No art" is cached too, so songs
 // without any aren't asked for again.
-func (s *Service) cachedArt(key string, ttl time.Duration, fetch func() (string, error)) (string, error) {
+func (s *Service) cachedArt(key string, ttl time.Duration, load func() (string, error)) (string, error) {
 	// Old thumbnails are swept once per run, in the background, the first time art is wanted.
 	s.artSweep.Do(func() {
 		if s.artDir != "" {
@@ -63,7 +63,7 @@ func (s *Service) cachedArt(key string, ttl time.Duration, fetch func() (string,
 		}
 	}
 
-	art, err := fetch()
+	art, err := load()
 	if err != nil {
 		return "", err
 	}

@@ -1,5 +1,8 @@
 FROM golang:1.27-alpine3.23 AS build
 
+# Lets go.mod's go line fetch a newer toolchain than the image ships.
+ENV GOTOOLCHAIN=auto
+
 RUN apk add --no-cache make tar
 
 WORKDIR /src
@@ -29,8 +32,8 @@ RUN apt-get update \
 # Bake Onyx in. The AppImage is extracted at build time so it runs without FUSE at runtime.
 # Zeroing the AppImage magic (ELF bytes 8-10) lets qemu/Rosetta exec it when building on arm64.
 # Bumping the version means updating its checksum too.
-ARG ONYX_VERSION=20261016
-ARG ONYX_SHA256=dc9f8615489b69bbde2a318e17507760877b345897e41822d998e82f0669c193
+ARG ONYX_VERSION=20261111
+ARG ONYX_SHA256=f5a0d03c7ba30b2283008e129bfab42e0e901eb76729213fa06b45c09963f995
 RUN wget -q -O /tmp/onyx.AppImage "https://github.com/mtolly/onyx/releases/download/${ONYX_VERSION}/onyx-${ONYX_VERSION}-linux-x64.AppImage" \
     && echo "${ONYX_SHA256}  /tmp/onyx.AppImage" | sha256sum -c - \
     && printf '\0\0\0' | dd of=/tmp/onyx.AppImage bs=1 seek=8 count=3 conv=notrunc 2>/dev/null \

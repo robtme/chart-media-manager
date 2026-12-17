@@ -57,14 +57,14 @@ Onyx is GPL-3.0 and CMM runs it unmodified. Its source is in the Onyx repository
 
 ## Docker
 
-The image runs the headless server with Onyx bundled. The database, logs and default archive folders live under `/data`.
+The image runs the headless server with Onyx bundled. The database (`/data/.config/chart-media-manager/data.db`), logs and default archive folders live under `/data`, so mount a volume there to keep them.
 
 ```shell
-docker run -p 3344:3344 -v cmm:/data -v /path/to/songs:/songs ghcr.io/robtme/chart-media-manager:latest
+docker run -p 3344:3344 -v /path/to/data:/data -v /path/to/songs:/songs ghcr.io/robtme/chart-media-manager:latest
 ```
 
 - The admin token is printed on first start and saved as the `serverToken` setting. Set `SERVER_TOKEN` to choose your own.
-- The container runs as UID 1000, so mounted song folders must be writable by it.
+- The container runs as UID 1000, so the mounted data and song folders must be writable by it.
 - Stop it with `docker stop -t 90` (or compose `stop_grace_period: 90s`) so in-flight requests can drain.
 - Put an internet-facing server behind a TLS reverse proxy.
 

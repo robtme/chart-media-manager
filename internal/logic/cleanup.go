@@ -13,8 +13,8 @@ import (
 	"uuid"
 
 	"github.com/robtme/chart-media-manager/internal/domain"
-	"github.com/robtme/chart-media-manager/pkg/chart"
 	"github.com/robtme/chart-media-manager/pkg/model"
+	"github.com/robtme/chart-media-manager/pkg/notes"
 )
 
 // videoExtensions are the background video formats games play. A background.* file is only a video with
@@ -227,7 +227,7 @@ func handCharted(a *model.Song, b *model.Song) bool {
 	}
 
 	for _, section := range b.Generated {
-		if diff, inst, ok := chart.SectionParts(section); !ok || !model.HasDifficulty(a.Instruments[inst], diff) {
+		if diff, inst, ok := notes.SectionParts(section); !ok || !model.HasDifficulty(a.Instruments[inst], diff) {
 			return false
 		}
 	}

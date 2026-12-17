@@ -21,14 +21,28 @@ const (
 	DuplicatePartial DuplicateKind = "partial"
 )
 
+// Listing is one place a chart can be downloaded from.
+type Listing struct {
+	Source   Source `json:"source"`
+	SourceID string `json:"sourceID"`
+	// MD5 is the chart's hash on Chorus, which names its mirror's copy; empty elsewhere.
+	MD5 string `json:"md5"`
+
+	DownloadFormat string `json:"downloadFormat"`
+	DownloadURL    string `json:"downloadURL"`
+	// HostURL is the charter's own copy of the chart on its file host (Google Drive, MEGA...), recorded in
+	// song.ini so the chart can be fetched without the source; empty when unknown.
+	HostURL string `json:"hostURL,omitempty"`
+}
+
 // SearchResult is one chart found by a search, normalized across sources.
 type SearchResult struct {
 	// Instruments contains a map of instrument name to a slice of difficulties.
 	Instruments map[string][]string `json:"instruments"`
 
-	Source   Source `json:"source"`
-	SourceID string `json:"sourceID"`
-	MD5      string `json:"md5"`
+	// Listings are every place the chart can be downloaded from, the one ranked best first; a download
+	// tries them in order.
+	Listings []Listing `json:"listings"`
 
 	Artist  string `json:"artist"`
 	Title   string `json:"title"`
@@ -40,13 +54,8 @@ type SearchResult struct {
 	// AlbumArtURL is the chart's album art on the source's site; empty when it has none.
 	AlbumArtURL string `json:"albumArtURL,omitempty"`
 
-	DownloadFormat string `json:"downloadFormat"`
-	DownloadURL    string `json:"downloadURL"`
-	// Downloads is how often the chart was downloaded from its source; 0 from Chorus, which doesn't count them.
+	// Downloads is how often the chart was downloaded across its listings; Chorus doesn't count them.
 	Downloads int `json:"downloads"`
-	// HostURL is the charter's own copy of the chart on its file host (Google Drive, MEGA...), recorded in
-	// song.ini so the chart can be fetched without the source; empty when unknown.
-	HostURL string `json:"hostURL,omitempty"`
 
 	// ManualDownloadURL is a page the user has to open in a browser, for hosts that can't be automated.
 	ManualDownloadURL string `json:"manualDownloadURL,omitempty"`

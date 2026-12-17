@@ -335,9 +335,14 @@ func chorusResults(settings *model.Settings, songs []*chorus.Song) []model.Searc
 
 	for _, song := range songs {
 		result := model.SearchResult{
-			Source:         model.SourceChorus,
-			SourceID:       strconv.Itoa(song.ChartID),
-			MD5:            song.MD5,
+			Listings: []model.Listing{{
+				Source:         model.SourceChorus,
+				SourceID:       strconv.Itoa(song.ChartID),
+				MD5:            song.MD5,
+				DownloadFormat: gameFormatCloneHero,
+				DownloadURL:    chorus.MirrorURL(song.MD5),
+				HostURL:        song.DriveURL(),
+			}},
 			Artist:         song.Artist,
 			Title:          song.Name,
 			Album:          song.Album,
@@ -345,9 +350,6 @@ func chorusResults(settings *model.Settings, songs []*chorus.Song) []model.Searc
 			Icon:           song.Icon,
 			AlbumArtURL:    song.AlbumArtURL(),
 			SongLength:     int((time.Duration(song.SongLength) * time.Millisecond) / time.Second),
-			DownloadURL:    chorus.MirrorURL(song.MD5),
-			HostURL:        song.DriveURL(),
-			DownloadFormat: gameFormatCloneHero,
 			DirectDownload: true,
 			Instruments:    make(map[string][]string),
 			SourcePriority: scoreSong(settings, &model.Song{Charter: song.Charter, Icon: song.Icon}),
@@ -399,7 +401,8 @@ func compareResults(settings *model.Settings, a *model.SearchResult, b *model.Se
 }
 
 // deduplicateResults keeps one result per song, in first-seen order: Chorus over RhythmVerse (a
-// direct .sng), otherwise the newer upload.
+// direct .sng), otherwise the newer upload. The other copies' listings follow the winner's, for a download
+// to fall back on, and their downloads add to its count.
 func deduplicateResults(results []model.SearchResult) []model.SearchResult {
 	index := make(map[string]int, len(results))
 	deduped := make([]model.SearchResult, 0, len(results))
@@ -407,8 +410,9 @@ func deduplicateResults(results []model.SearchResult) []model.SearchResult {
 	for _, res := range results {
 		key := model.SongKey(res.Artist, res.Title, res.Charter)
 
+		// A title that normalizes to nothing ("?", "!!!") would match every such chart by the charter.
 		i, seen := index[key]
-		if !seen {
+		if !seen || model.NormalizeMetadata(res.Title) == "" {
 			index[key] = len(deduped)
 			deduped = append(deduped, res)
 
@@ -416,12 +420,17 @@ func deduplicateResults(results []model.SearchResult) []model.SearchResult {
 		}
 
 		existing := deduped[i]
-		chorusWins := res.Source == model.SourceChorus && existing.Source != model.SourceChorus
-		sameSource := (res.Source == model.SourceChorus) == (existing.Source == model.SourceChorus)
+		resChorus := res.Listings[0].Source == model.SourceChorus
+		existingChorus := existing.Listings[0].Source == model.SourceChorus
 
-		if chorusWins || (sameSource && res.SortValue > existing.SortValue) {
-			deduped[i] = res
+		winner, loser := existing, res
+		if (resChorus && !existingChorus) || (resChorus == existingChorus && res.SortValue > existing.SortValue) {
+			winner, loser = res, existing
 		}
+
+		winner.Listings = append(slices.Clip(winner.Listings), loser.Listings...)
+		winner.Downloads += loser.Downloads
+		deduped[i] = winner
 	}
 
 	return deduped
@@ -561,17 +570,19 @@ func rhythmVerseResults(settings *model.Settings, res *rhythmverse.SearchRespons
 
 	for _, song := range res.Data.Songs {
 		result := model.SearchResult{
-			Source:         model.SourceRhythmVerse,
-			SourceID:       strconv.Itoa(song.Data.SongID),
+			Listings: []model.Listing{{
+				Source:         model.SourceRhythmVerse,
+				SourceID:       strconv.Itoa(song.Data.SongID),
+				DownloadFormat: song.File.GameFormat,
+				DownloadURL:    song.File.DownloadURL,
+				HostURL:        song.File.HostURL(),
+			}},
 			Artist:         song.Data.Artist,
 			Title:          song.Data.Title,
 			Album:          song.Data.Album,
 			AlbumArtURL:    song.Data.AlbumArtURL(),
 			Charter:        song.File.Author.Name,
 			SongLength:     song.Data.SongLength,
-			DownloadURL:    song.File.DownloadURL,
-			HostURL:        song.File.HostURL(),
-			DownloadFormat: song.File.GameFormat,
 			DirectDownload: true,
 			Downloads:      song.File.Downloads,
 			Instruments:    make(map[string][]string),
@@ -600,14 +611,14 @@ func rhythmVerseResults(settings *model.Settings, res *rhythmverse.SearchRespons
 // searchCached returns fetch's response, reused under key for searchCacheTTL. Failures aren't cached, so
 // a source that was down is asked again next time. Cached responses are shared, so callers mustn't
 // modify them.
-func searchCached[T any](s *Service, key string, fetch func() (T, error)) (T, error) {
+func searchCached[T any](s *Service, key string, load func() (T, error)) (T, error) {
 	if cached, ok := s.searchCache.Get(key); ok {
 		if value, isT := cached.(T); isT {
 			return value, nil
 		}
 	}
 
-	value, err := fetch()
+	value, err := load()
 	if err != nil {
 		return value, err
 	}
@@ -706,7 +717,7 @@ func (s *Service) searchRhythmVerseFields(ctx context.Context, settings *model.S
 func (s *Service) searchSources(ctx context.Context, settings *model.Settings, page int, request model.SearchRequest) ([]model.SearchResult, int, []string) {
 	// One deadline covers every source, so a slow source or a long Chorus auto-pagination (one request
 	// per page) can't leave the search spinning; Chorus keeps the pages it fetched in time.
-	fetchCtx, cancel := context.WithTimeout(ctx, searchSourcesTimeout)
+	searchCtx, cancel := context.WithTimeout(ctx, searchSourcesTimeout)
 	defer cancel()
 
 	chorusPage, rvPage := sourcePages(settings, page)
@@ -714,13 +725,13 @@ func (s *Service) searchSources(ctx context.Context, settings *model.Settings, p
 
 	if request.Searches(model.SourceChorus) {
 		searches[model.SourceChorus] = func() (*sourceSearch, error) {
-			return s.searchChorus(fetchCtx, settings, chorusRequest(request, chorusPage))
+			return s.searchChorus(searchCtx, settings, chorusRequest(request, chorusPage))
 		}
 	}
 
 	if request.Searches(model.SourceRhythmVerse) {
 		searches[model.SourceRhythmVerse] = func() (*sourceSearch, error) {
-			return s.searchRhythmVerseFields(fetchCtx, settings, rvPage, request)
+			return s.searchRhythmVerseFields(searchCtx, settings, rvPage, request)
 		}
 	}
 

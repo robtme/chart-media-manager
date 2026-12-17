@@ -6,15 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/robtme/chart-media-manager/internal/domain"
-	"github.com/robtme/chart-media-manager/pkg/chart"
 	"github.com/robtme/chart-media-manager/pkg/model"
+	"github.com/robtme/chart-media-manager/pkg/notes"
 	"gopkg.in/ini.v1"
 )
 
@@ -29,7 +28,7 @@ func generatedSections(section *ini.Section) []string {
 
 	for name := range strings.SplitSeq(iniValue(section, generatedKey), ",") {
 		name = strings.TrimSpace(name)
-		if diff, inst, ok := chart.SectionParts(name); ok && diff != difficultyExpert && chart.Reducible(inst) {
+		if diff, inst, ok := notes.SectionParts(name); ok && diff != difficultyExpert && notes.Reducible(inst) {
 			sections = append(sections, name)
 		}
 	}
@@ -37,16 +36,15 @@ func generatedSections(section *ini.Section) []string {
 	return sections
 }
 
-// generateInDir generates the lower difficulties a song folder's notes.chart lacks, first removing any a
+// generateInDir generates the lower difficulties a song folder's notes file lacks, first removing any a
 // previous generation added so a newer generator replaces them. It returns the sections generated.
 func generateInDir(dir string) ([]string, error) {
-	chartPath, _ := findFold(dir, notesChart)
-
-	data, err := os.ReadFile(chartPath)
-	if errors.Is(err, fs.ErrNotExist) {
+	notesPath, _ := findNotes(dir)
+	if notesPath == "" {
 		return nil, model.ErrSongNoChart
 	}
 
+	data, err := os.ReadFile(notesPath)
 	if err != nil {
 		return nil, fmt.Errorf("read chart: %w", err)
 	}
@@ -58,7 +56,12 @@ func generateInDir(dir string) ([]string, error) {
 		return nil, err
 	}
 
-	generated, added, err := reduceChart(chart.RemoveSections(data, previous))
+	original, err := notes.RemoveSections(data, previous)
+	if err != nil {
+		return nil, fmt.Errorf("remove generated difficulties: %w", err)
+	}
+
+	generated, added, err := reduceNotes(original)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +74,7 @@ func generateInDir(dir string) ([]string, error) {
 	}
 
 	if !bytes.Equal(generated, data) {
-		if err = writeFileAtomic(chartPath, generated); err != nil {
+		if err = writeFileAtomic(notesPath, generated); err != nil {
 			return nil, fmt.Errorf("write chart: %w", err)
 		}
 	}
@@ -128,15 +131,15 @@ func (s *Service) generateStaged(root string) {
 	}
 }
 
-// lacksDifficulties reports whether chart.Reduce has anything to add to a song: a 5-fret part with
-// Expert but not every lower difficulty.
+// lacksDifficulties reports whether generating has anything to add to a song: a 5-fret part with Expert
+// but not every lower difficulty.
 func lacksDifficulties(song *model.Song) bool {
-	if !song.HasNotesChart {
+	if !song.HasNotesChart && !song.HasNotesMid {
 		return false
 	}
 
 	for inst, diffs := range song.Instruments {
-		if chart.Reducible(inst) && model.HasDifficulty(diffs, difficultyExpert) && len(diffs) < len(chart.Difficulties) {
+		if notes.Reducible(inst) && model.HasDifficulty(diffs, difficultyExpert) && len(diffs) < len(notes.Difficulties) {
 			return true
 		}
 	}
@@ -156,7 +159,7 @@ func matchGenerated(dir string, owner []string) error {
 		_, err = removeGeneratedInDir(dir)
 	}
 
-	// A .mid song never has generated difficulties to match.
+	// A song without a notes file has no generated difficulties to match.
 	if err != nil && !errors.Is(err, model.ErrSongNoChart) {
 		return err
 	}
@@ -174,14 +177,18 @@ func readGenerated(iniPath string) ([]string, error) {
 	return generatedSections(songSection(cfg)), nil
 }
 
-// recordCharts re-reads a song row's notes.chart into its instruments and stores them with the sections
+// recordCharts re-reads a song row's notes file into its instruments and stores them with the sections
 // generated.
 func (s *Service) recordCharts(ctx context.Context, song *model.Song, dir string, generated []string) error {
-	notes, _ := findFold(dir, notesChart)
+	notesPath, _ := findNotes(dir)
 
-	sequences, err := chart.Sequences(notes)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("read chart: %w", err)
+	var sequences map[string]map[string]string
+
+	if notesPath != "" {
+		var err error
+		if sequences, err = notes.Sequences(notesPath); err != nil {
+			return fmt.Errorf("read chart: %w", err)
+		}
 	}
 
 	raw, err := json.Marshal(chartedDifficulties(sequences))
@@ -190,7 +197,7 @@ func (s *Service) recordCharts(ctx context.Context, song *model.Song, dir string
 	}
 
 	// A share serves this hash, and clients compare their copies with it.
-	hash := chartHash(notes)
+	hash := chartHash(notesPath)
 
 	// The chart on disk has changed, so its row is written even when the caller gives up.
 	ctx = context.WithoutCancel(ctx)
@@ -215,15 +222,15 @@ func (s *Service) recordCharts(ctx context.Context, song *model.Song, dir string
 	return nil
 }
 
-// reduceChart is chart.Reduce, turning a panic into an error: a chart that trips the generator fails its
-// own song, not a library-wide run or the app.
-func reduceChart(data []byte) ([]byte, []string, error) {
+// reduceNotes is notes.Reduce, turning a panic into an error: a chart that trips the generator fails its own
+// song, not a library-wide run or the app.
+func reduceNotes(data []byte) ([]byte, []string, error) {
 	var panicked any
 
 	generated, added, err := func() ([]byte, []string, error) {
 		defer func() { panicked = recover() }()
 
-		return chart.Reduce(data)
+		return notes.Reduce(data)
 	}()
 
 	if panicked != nil {
@@ -237,8 +244,8 @@ func reduceChart(data []byte) ([]byte, []string, error) {
 	return generated, added, nil
 }
 
-// removeGeneratedInDir takes the sections song.ini marks as generated back out of a song folder's
-// notes.chart, returning those removed.
+// removeGeneratedInDir takes the sections song.ini marks as generated back out of a song folder's notes
+// file, returning those removed.
 func removeGeneratedInDir(dir string) ([]string, error) {
 	iniPath, _ := findFold(dir, songINI)
 
@@ -247,16 +254,19 @@ func removeGeneratedInDir(dir string) ([]string, error) {
 		return nil, err
 	}
 
-	chartPath, _ := findFold(dir, notesChart)
-
-	data, err := os.ReadFile(chartPath)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("read chart: %w", err)
-	}
-
 	// A chart that's gone has nothing to remove, but the stale marker still goes.
-	if err == nil {
-		if err = writeFileAtomic(chartPath, chart.RemoveSections(data, generated)); err != nil {
+	if notesPath, _ := findNotes(dir); notesPath != "" {
+		data, err := os.ReadFile(notesPath)
+		if err != nil {
+			return nil, fmt.Errorf("read chart: %w", err)
+		}
+
+		original, err := notes.RemoveSections(data, generated)
+		if err != nil {
+			return nil, fmt.Errorf("remove generated difficulties: %w", err)
+		}
+
+		if err = writeFileAtomic(notesPath, original); err != nil {
 			return nil, fmt.Errorf("write chart: %w", err)
 		}
 	}

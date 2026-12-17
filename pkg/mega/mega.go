@@ -97,7 +97,7 @@ func Download(ctx context.Context, client *http.Client, megaURL string, dir stri
 			return err
 		}
 
-		return fetchFile(ctx, client, file.URL, attrsKey, iv, filepath.Join(dir, safeName(name)))
+		return downloadFile(ctx, client, file.URL, attrsKey, iv, filepath.Join(dir, safeName(name)))
 	}
 
 	nodes, err := folderNodes(ctx, client, l)
@@ -128,7 +128,7 @@ func Download(ctx context.Context, client *http.Client, megaURL string, dir stri
 			return fmt.Errorf("%s: %w", rel, err)
 		}
 
-		if err = fetchFile(ctx, client, file.URL, n.aesKey, n.iv, filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
+		if err = downloadFile(ctx, client, file.URL, n.aesKey, n.iv, filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
 	}
@@ -248,8 +248,8 @@ func decryptName(attrs string, key []byte) (string, error) {
 	return parsed.Name, nil
 }
 
-// fetchFile downloads an encrypted file and decrypts it (AES-CTR) into dest.
-func fetchFile(ctx context.Context, client *http.Client, fileURL string, key []byte, iv []byte, dest string) error {
+// downloadFile downloads an encrypted file and decrypts it (AES-CTR) into dest.
+func downloadFile(ctx context.Context, client *http.Client, fileURL string, key []byte, iv []byte, dest string) error {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return fmt.Errorf("create cipher: %w", err)

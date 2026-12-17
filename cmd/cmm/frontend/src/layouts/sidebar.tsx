@@ -8,7 +8,8 @@ import { useAppContext } from '@context/app/context'
 import { useDownloadQueue } from '@context/download-queue/context'
 import { groupLibraries, libraryLabel, libraryVariant } from '@utils/libraries'
 import { plural } from '@utils/plural'
-import { CheckForUpdates, UpdateAvailable } from '@wails/cmd/cmm/app'
+import { updateCheck } from '@utils/update-check'
+import { CheckForUpdates } from '@wails/cmd/cmm/app'
 import * as model from '@wails/pkg/model/models'
 
 import { navItems } from './nav-items'
@@ -129,16 +130,11 @@ const DownloadQueueItem: FC<{ collapsed?: boolean }> = ({ collapsed }) => {
     )
 }
 
-// One check per launch, shared by the mobile and desktop sidebars. Offline or rate-limited checks
-// fail quietly; the About tab's button reports errors.
-let updateCheck: Promise<string> | undefined
-
 const UpdateItem: FC<{ collapsed?: boolean }> = ({ collapsed }) => {
     const [version, setVersion] = useState('')
 
     useEffect(() => {
-        updateCheck ??= UpdateAvailable().catch(() => '')
-        void updateCheck.then(setVersion)
+        void updateCheck().then(setVersion)
     }, [])
 
     if (!version) return null

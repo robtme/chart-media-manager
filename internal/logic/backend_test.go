@@ -33,6 +33,15 @@ func songNames(songs []*model.Song) []string {
 	return names
 }
 
+// importSong imports source into the library and fails t unless it's added as one song.
+func importSong(t *testing.T, s *Service, libraryID string, source string) {
+	t.Helper()
+
+	if result, err := s.ImportSongsToLibrary(context.Background(), libraryID, []string{source}, nil); err != nil || result.Added != 1 {
+		t.Fatalf("ImportSongsToLibrary = %+v, %v, want 1 song", result, err)
+	}
+}
+
 // Another CMM's shared library is read-only here, and refuses the actions it has no use for.
 func TestUnsupportedBackend(t *testing.T) {
 	ctx := context.Background()
@@ -56,11 +65,12 @@ func TestMergeCatalog(t *testing.T) {
 	wall := func() *model.Song { return &model.Song{Artist: "Good Kid", Name: "Wall", Charter: "X"} }
 	rift := func() *model.Song { return &model.Song{Artist: "Good Kid", Name: "Rift", Charter: "X"} }
 
+	// Each case's want maps a listed song's name to whether it's downloaded.
 	tests := []struct {
-		name    string
-		local   []*model.Song
 		catalog []*model.Song
-		want    map[string]bool // name -> downloaded
+		local   []*model.Song
+		name    string
+		want    map[string]bool
 	}{
 		{name: "empty"},
 		{name: "local only", local: []*model.Song{wall()}, want: map[string]bool{"Wall": true}},
@@ -84,7 +94,7 @@ func TestMergeCatalog(t *testing.T) {
 	}
 }
 
-func TestActiveSongs(t *testing.T) {
+func TestServerBackendActiveSongs(t *testing.T) {
 	ctx := context.Background()
 	_, _, client, mirror := newServerPair(t, false)
 
@@ -162,7 +172,7 @@ func TestDeleteSong(t *testing.T) {
 
 	_, archived := songCounts(t, s, lib.ID)
 	if len(archived) != 1 {
-		t.Fatalf("archived=%d, want 1", len(archived))
+		t.Fatalf("archived = %d, want 1", len(archived))
 	}
 
 	if err := s.DeleteSong(ctx, lib.ID, archived[0].ID); err != nil {
@@ -203,8 +213,8 @@ func TestGetSongAlbumArt(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
 		dir     string
+		name    string
 		withArt bool
 	}{
 		{name: "with art", dir: "Artist - Song", withArt: true},
@@ -219,140 +229,134 @@ func TestGetSongAlbumArt(t *testing.T) {
 			}
 
 			if tt.withArt && !strings.HasPrefix(url, "data:image/jpeg;base64,") {
-				t.Errorf("data URL = %q, want image/jpeg data URL", url)
+				t.Errorf("GetSongAlbumArt = %q, want an image/jpeg data URL", url)
 			}
 
 			if !tt.withArt && url != "" {
-				t.Errorf("expected empty string for song without art, got %q", url)
+				t.Errorf("GetSongAlbumArt = %q, want an empty string", url)
 			}
 		})
 	}
 }
 
-// Only the imported song is indexed; the rest of the library is left for its own index.
 func TestImportSongsToLibrary(t *testing.T) {
-	s, lib := newTestService(t)
-	ctx := context.Background()
-
-	writeSong(t, filepath.Join(lib.Path, "Existing"), "[song]\nname = Old\nartist = X\n")
-
-	source := filepath.Join(t.TempDir(), "New")
-	writeSong(t, source, "[song]\nname = New\nartist = Y\n")
-
-	result, err := s.ImportSongsToLibrary(ctx, lib.ID, []string{source}, nil)
-	if err != nil || result.Added != 1 {
-		t.Fatalf("ImportSongsToLibrary = %+v, %v; want 1 song", result, err)
-	}
-
-	songs, _ := songCounts(t, s, lib.ID)
-	if len(songs) != 1 || songs[0].Name != "New" || !strings.Contains(songs[0].Directory, model.DownloadFolder) {
-		t.Fatalf("indexed %d songs, want only the imported song under %s", len(songs), model.DownloadFolder)
-	}
-}
-
-// Imports drop the video/crowd files cleanup is set to delete, so they never reach the library.
-func TestImportSongsToLibraryDeletesExtraFiles(t *testing.T) {
-	s, lib := newTestService(t)
-
-	settings := *s.settings.Load()
-	settings.DeleteCrowdFiles = true
-	settings.DeleteVideoFiles = true
-	s.settings.Store(&settings)
-
-	source := filepath.Join(t.TempDir(), "New")
-	writeSong(t, source, "[song]\nname = New\nartist = Y\n")
-
-	for _, name := range []string{"Video.mp4", "crowd.ogg", "song.ogg"} {
-		if err := os.WriteFile(filepath.Join(source, name), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if result, err := s.ImportSongsToLibrary(context.Background(), lib.ID, []string{source}, nil); err != nil || result.Added != 1 {
-		t.Fatalf("ImportSongsToLibrary = %+v, %v; want 1 song", result, err)
-	}
-
-	entries, err := os.ReadDir(filepath.Join(lib.Path, model.DownloadFolder, "Y - New"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var names []string
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-
-	if !slices.Equal(names, []string{"song.ini", "song.ogg"}) {
-		t.Fatalf("imported files = %v, want [song.ini song.ogg]", names)
-	}
-}
-
-// Imports are judged as a cleanup would judge them: failing songs and worse duplicates are archived on
-// arrival, with the reason reported.
-func TestImportSongsToLibraryAppliesCleanupRules(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("failing requirements", func(t *testing.T) {
+	// Only the imported song is indexed; the rest of the library is left for its own index.
+	t.Run("only the import is indexed", func(t *testing.T) {
 		s, lib := newTestService(t)
-		cleanup := &model.CleanupSettings{MinRequirements: []model.InstrumentRequirement{{Instrument: "Drums", MinDifficulty: "Expert"}}}
+
+		writeSong(t, filepath.Join(lib.Path, "Existing"), "[song]\nname = Old\nartist = X\n")
 
 		source := filepath.Join(t.TempDir(), "New")
 		writeSong(t, source, "[song]\nname = New\nartist = Y\n")
 
-		result, err := s.ImportSongsToLibrary(ctx, lib.ID, []string{source}, cleanup)
-		if err != nil || result.Added != 0 || len(result.Archived) != 1 || !strings.Contains(result.Archived[0], "Failed requirements") {
-			t.Fatalf("ImportSongsToLibrary = %+v, %v; want the song archived for failing requirements", result, err)
-		}
+		importSong(t, s, lib.ID, source)
 
-		if songs, archived := songCounts(t, s, lib.ID); len(songs) != 0 || len(archived) != 1 {
-			t.Fatalf("%d active, %d archived songs; want the song archived", len(songs), len(archived))
+		songs, _ := songCounts(t, s, lib.ID)
+		if len(songs) != 1 || songs[0].Name != "New" || !strings.Contains(songs[0].Directory, model.DownloadFolder) {
+			t.Fatalf("indexed %d songs, want only the imported song under %s", len(songs), model.DownloadFolder)
 		}
 	})
 
-	t.Run("worse duplicate", func(t *testing.T) {
+	// Imports drop the video/crowd files cleanup is set to delete, so they never reach the library.
+	t.Run("extra files are deleted", func(t *testing.T) {
 		s, lib := newTestService(t)
 
-		writeSong(t, filepath.Join(lib.Path, "Wall"), "[song]\nname = Wall\nartist = Good Kid\ncharter = Harmonix\n")
-		if err := s.IndexLibrary(ctx, lib.ID); err != nil {
+		settings := *s.settings.Load()
+		settings.DeleteCrowdFiles = true
+		settings.DeleteVideoFiles = true
+		s.settings.Store(&settings)
+
+		source := filepath.Join(t.TempDir(), "New")
+		writeSong(t, source, "[song]\nname = New\nartist = Y\n")
+
+		for _, name := range []string{"Video.mp4", "crowd.ogg", "song.ogg"} {
+			if err := os.WriteFile(filepath.Join(source, name), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		importSong(t, s, lib.ID, source)
+
+		entries, err := os.ReadDir(filepath.Join(lib.Path, model.DownloadFolder, "Y", "New"))
+		if err != nil {
 			t.Fatal(err)
 		}
 
-		source := filepath.Join(t.TempDir(), "Wall")
-		writeSong(t, source, "[song]\nname = Wall\nartist = Good Kid\ncharter = Nobody\n")
-
-		result, err := s.ImportSongsToLibrary(ctx, lib.ID, []string{source}, nil)
-		if err != nil || result.Added != 0 || len(result.Archived) != 1 || !strings.HasSuffix(result.Archived[0], ": Duplicate") || !slices.Equal(result.ArchivedReasons, []string{"Duplicate"}) {
-			t.Fatalf("ImportSongsToLibrary = %+v, %v; want the new copy archived as a duplicate", result, err)
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
 		}
 
-		songs, archived := songCounts(t, s, lib.ID)
-		if len(songs) != 1 || songs[0].Charter != "Harmonix" || len(archived) != 1 {
-			t.Fatalf("%d active (%+v), %d archived; want only the Harmonix copy active", len(songs), songs, len(archived))
+		if !slices.Equal(names, []string{"song.ini", "song.ogg"}) {
+			t.Fatalf("imported files = %v, want [song.ini song.ogg]", names)
 		}
 	})
-}
 
-func TestImportSongsToLibraryShrinksAlbumArt(t *testing.T) {
-	s, lib := newTestService(t)
+	// Imports are judged as a cleanup would judge them: failing songs and worse duplicates are archived on
+	// arrival, with the reason reported.
+	t.Run("cleanup rules apply", func(t *testing.T) {
+		ctx := context.Background()
 
-	settings := *s.settings.Load()
-	settings.ShrinkAlbumArt = true
-	s.settings.Store(&settings)
+		t.Run("failing requirements", func(t *testing.T) {
+			s, lib := newTestService(t)
+			cleanup := &model.CleanupSettings{MinRequirements: []model.InstrumentRequirement{{Instrument: "Drums", MinDifficulty: "Expert"}}}
 
-	source := filepath.Join(t.TempDir(), "New")
-	writeSong(t, source, "[song]\nname = New\nartist = Y\n")
-	writePNG(t, filepath.Join(source, "album.png"), 4000, 4000, color.RGBA{B: 255, A: 255})
+			source := filepath.Join(t.TempDir(), "New")
+			writeSong(t, source, "[song]\nname = New\nartist = Y\n")
 
-	if result, err := s.ImportSongsToLibrary(context.Background(), lib.ID, []string{source}, nil); err != nil || result.Added != 1 {
-		t.Fatalf("ImportSongsToLibrary = %+v, %v; want 1 song", result, err)
-	}
+			result, err := s.ImportSongsToLibrary(ctx, lib.ID, []string{source}, cleanup)
+			if err != nil || result.Added != 0 || len(result.Archived) != 1 || !strings.Contains(result.Archived[0], "Failed requirements") {
+				t.Fatalf("ImportSongsToLibrary = %+v, %v, want the song archived for failing requirements", result, err)
+			}
 
-	data, err := os.ReadFile(filepath.Join(lib.Path, model.DownloadFolder, "Y - New", "album.png"))
-	if err != nil {
-		t.Fatal(err)
-	}
+			if songs, archived := songCounts(t, s, lib.ID); len(songs) != 0 || len(archived) != 1 {
+				t.Fatalf("%d active, %d archived songs, want the song archived", len(songs), len(archived))
+			}
+		})
 
-	if config, _, err := image.DecodeConfig(bytes.NewReader(data)); err != nil || config.Width != maxAlbumArtSide {
-		t.Errorf("imported art is %dx%d (%v), want %d wide", config.Width, config.Height, err, maxAlbumArtSide)
-	}
+		t.Run("worse duplicate", func(t *testing.T) {
+			s, lib := newTestService(t)
+
+			writeSong(t, filepath.Join(lib.Path, "Wall"), "[song]\nname = Wall\nartist = Good Kid\ncharter = Harmonix\n")
+			if err := s.IndexLibrary(ctx, lib.ID); err != nil {
+				t.Fatal(err)
+			}
+
+			source := filepath.Join(t.TempDir(), "Wall")
+			writeSong(t, source, "[song]\nname = Wall\nartist = Good Kid\ncharter = Nobody\n")
+
+			result, err := s.ImportSongsToLibrary(ctx, lib.ID, []string{source}, nil)
+			if err != nil || result.Added != 0 || len(result.Archived) != 1 || !strings.HasSuffix(result.Archived[0], ": Duplicate") || !slices.Equal(result.ArchivedReasons, []string{"Duplicate"}) {
+				t.Fatalf("ImportSongsToLibrary = %+v, %v, want the new copy archived as a duplicate", result, err)
+			}
+
+			songs, archived := songCounts(t, s, lib.ID)
+			if len(songs) != 1 || songs[0].Charter != "Harmonix" || len(archived) != 1 {
+				t.Fatalf("%d active (%+v), %d archived, want only the Harmonix copy active", len(songs), songs, len(archived))
+			}
+		})
+	})
+
+	t.Run("album art is shrunk", func(t *testing.T) {
+		s, lib := newTestService(t)
+
+		settings := *s.settings.Load()
+		settings.ShrinkAlbumArt = true
+		s.settings.Store(&settings)
+
+		source := filepath.Join(t.TempDir(), "New")
+		writeSong(t, source, "[song]\nname = New\nartist = Y\n")
+		writePNG(t, filepath.Join(source, "album.png"), 4000, 4000, color.RGBA{B: 255, A: 255})
+
+		importSong(t, s, lib.ID, source)
+
+		data, err := os.ReadFile(filepath.Join(lib.Path, model.DownloadFolder, "Y", "New", "album.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if config, _, err := image.DecodeConfig(bytes.NewReader(data)); err != nil || config.Width != maxAlbumArtSide {
+			t.Errorf("imported art is %dx%d (%v), want %d wide", config.Width, config.Height, err, maxAlbumArtSide)
+		}
+	})
 }

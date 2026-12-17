@@ -67,7 +67,7 @@ export const summarizeResults = (results: model.SearchResult[], sources: string[
 
     for (const song of results) {
         // The latest charts come from every source; only the chosen ones' are shown.
-        if (!sources.includes(song.source)) continue
+        if (!song.listings.some((listing) => sources.includes(listing.source))) continue
 
         // Each song counts once, so the breakdown adds up to the total: blocked and in-library songs
         // aren't counted as (not) matching, shown or not.

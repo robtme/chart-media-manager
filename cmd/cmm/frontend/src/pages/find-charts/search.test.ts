@@ -4,11 +4,16 @@ import * as model from '@wails/pkg/model/models'
 
 import { allSources, bulkDownloads, searchProgress, sourcesLabel, summarizeResults } from './search'
 
-const result = (fields: Partial<model.SearchResult>) =>
+// result builds a search result with one listing, taking that listing's fields alongside its own.
+const result = ({
+    md5 = '',
+    source = model.Source.SourceChorus,
+    sourceID = '1',
+    ...fields
+}: Partial<model.SearchResult> & Partial<Pick<model.Listing, 'md5' | 'source' | 'sourceID'>>) =>
     model.SearchResult.createFrom({
+        listings: [model.Listing.createFrom({ md5, source, sourceID })],
         matchesRequirements: true,
-        source: model.Source.SourceChorus,
-        sourceID: '1',
         ...fields,
     })
 
@@ -106,21 +111,21 @@ describe('summarizeResults', () => {
         grouped.others = [result({ downloads: 50, sourceID: 'other' })]
         const chorus = result({ sourceID: 'chorus' })
         const { visible } = summarizeResults([chorus, few, grouped], allSources, { ...none, sortByDownloads: true })
-        expect(visible.map((song) => song.sourceID)).toEqual(['grouped', 'few', 'chorus'])
+        expect(visible.map((song) => song.listings[0].sourceID)).toEqual(['grouped', 'few', 'chorus'])
     })
 
     it('leads with the best shown chart when the recommended one is hidden', () => {
         const song = result({ matchesRequirements: false, sourceID: 'failing' })
         song.others = [result({ isUnknown: true, matchesRequirements: false, sourceID: 'unknown' })]
         const { visible } = summarizeResults([song], allSources, none)
-        expect(visible.map((shown) => shown.sourceID)).toEqual(['unknown'])
+        expect(visible.map((shown) => shown.listings[0].sourceID)).toEqual(['unknown'])
     })
 
     it("filters a song's other charts by the same toggles", () => {
         const song = result({})
         song.others = [result({ blocked: 'identical notes', sourceID: '2' }), result({ sourceID: '3' })]
         const { visible } = summarizeResults([song], allSources, none)
-        expect(visible[0].others?.map((other) => other.sourceID)).toEqual(['3'])
+        expect(visible[0].others?.map((other) => other.listings[0].sourceID)).toEqual(['3'])
     })
 })
 

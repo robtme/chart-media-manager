@@ -520,6 +520,56 @@ export enum LibraryType {
 };
 
 /**
+ * Listing is one place a chart can be downloaded from.
+ */
+export class Listing {
+    "source": Source;
+    "sourceID": string;
+
+    /**
+     * MD5 is the chart's hash on Chorus, which names its mirror's copy; empty elsewhere.
+     */
+    "md5": string;
+    "downloadFormat": string;
+    "downloadURL": string;
+
+    /**
+     * HostURL is the charter's own copy of the chart on its file host (Google Drive, MEGA...), recorded in
+     * song.ini so the chart can be fetched without the source; empty when unknown.
+     */
+    "hostURL"?: string;
+
+    /** Creates a new Listing instance. */
+    constructor($$source: Partial<Listing> = {}) {
+        if (!("source" in $$source)) {
+            this["source"] = Source.$zero;
+        }
+        if (!("sourceID" in $$source)) {
+            this["sourceID"] = "";
+        }
+        if (!("md5" in $$source)) {
+            this["md5"] = "";
+        }
+        if (!("downloadFormat" in $$source)) {
+            this["downloadFormat"] = "";
+        }
+        if (!("downloadURL" in $$source)) {
+            this["downloadURL"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Listing instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Listing {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Listing($$parsedSource as Partial<Listing>);
+    }
+}
+
+/**
  * Log is one line of the app's JSON log file. Times are tagged ts_type:"string" because wails can't
  * resolve time.Time when generating TypeScript; it marshals to an RFC 3339 string.
  */
@@ -859,9 +909,12 @@ export class SearchResult {
      * Instruments contains a map of instrument name to a slice of difficulties.
      */
     "instruments": { [_ in string]?: string[] };
-    "source": Source;
-    "sourceID": string;
-    "md5": string;
+
+    /**
+     * Listings are every place the chart can be downloaded from, the one ranked best first; a download
+     * tries them in order.
+     */
+    "listings": Listing[];
     "artist": string;
     "title": string;
     "album": string;
@@ -873,19 +926,11 @@ export class SearchResult {
      * AlbumArtURL is the chart's album art on the source's site; empty when it has none.
      */
     "albumArtURL"?: string;
-    "downloadFormat": string;
-    "downloadURL": string;
 
     /**
-     * Downloads is how often the chart was downloaded from its source; 0 from Chorus, which doesn't count them.
+     * Downloads is how often the chart was downloaded across its listings; Chorus doesn't count them.
      */
     "downloads": number;
-
-    /**
-     * HostURL is the charter's own copy of the chart on its file host (Google Drive, MEGA...), recorded in
-     * song.ini so the chart can be fetched without the source; empty when unknown.
-     */
-    "hostURL"?: string;
 
     /**
      * ManualDownloadURL is a page the user has to open in a browser, for hosts that can't be automated.
@@ -922,14 +967,8 @@ export class SearchResult {
         if (!("instruments" in $$source)) {
             this["instruments"] = {};
         }
-        if (!("source" in $$source)) {
-            this["source"] = Source.$zero;
-        }
-        if (!("sourceID" in $$source)) {
-            this["sourceID"] = "";
-        }
-        if (!("md5" in $$source)) {
-            this["md5"] = "";
+        if (!("listings" in $$source)) {
+            this["listings"] = [];
         }
         if (!("artist" in $$source)) {
             this["artist"] = "";
@@ -945,12 +984,6 @@ export class SearchResult {
         }
         if (!("reason" in $$source)) {
             this["reason"] = "";
-        }
-        if (!("downloadFormat" in $$source)) {
-            this["downloadFormat"] = "";
-        }
-        if (!("downloadURL" in $$source)) {
-            this["downloadURL"] = "";
         }
         if (!("downloads" in $$source)) {
             this["downloads"] = 0;
@@ -988,13 +1021,17 @@ export class SearchResult {
      */
     static createFrom($$source: any = {}): SearchResult {
         const $$createField0_0 = $$createType15;
-        const $$createField19_0 = $$createType14;
+        const $$createField1_0 = $$createType17;
+        const $$createField14_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("instruments" in $$parsedSource) {
             $$parsedSource["instruments"] = $$createField0_0($$parsedSource["instruments"]);
         }
+        if ("listings" in $$parsedSource) {
+            $$parsedSource["listings"] = $$createField1_0($$parsedSource["listings"]);
+        }
         if ("others" in $$parsedSource) {
-            $$parsedSource["others"] = $$createField19_0($$parsedSource["others"]);
+            $$parsedSource["others"] = $$createField14_0($$parsedSource["others"]);
         }
         return new SearchResult($$parsedSource as Partial<SearchResult>);
     }
@@ -1171,7 +1208,7 @@ export class Settings {
         const $$createField1_0 = $$createType4;
         const $$createField2_0 = $$createType4;
         const $$createField3_0 = $$createType3;
-        const $$createField4_0 = $$createType17;
+        const $$createField4_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("charterRankings" in $$parsedSource) {
             $$parsedSource["charterRankings"] = $$createField0_0($$parsedSource["charterRankings"]);
@@ -1479,5 +1516,7 @@ const $$createType12 = $Create.Map($Create.Any, $Create.Any);
 const $$createType13 = $Create.Array($Create.Any);
 const $$createType14 = $Create.Array($$createType8);
 const $$createType15 = $Create.Map($Create.Any, $$createType3);
-const $$createType16 = InstrumentRequirement.createFrom;
+const $$createType16 = Listing.createFrom;
 const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = InstrumentRequirement.createFrom;
+const $$createType19 = $Create.Array($$createType18);

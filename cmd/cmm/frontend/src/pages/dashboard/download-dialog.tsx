@@ -25,7 +25,7 @@ export const DownloadDialog: FC<{ chart: model.SearchResult | null; onClose: () 
         if (!chart) return
 
         if (!chart.directDownload) {
-            void openExternal(chart.downloadURL)
+            void openExternal(chart.listings[0].downloadURL)
             onClose()
             return
         }
@@ -61,8 +61,8 @@ export const DownloadDialog: FC<{ chart: model.SearchResult | null; onClose: () 
                         <LibrarySelect choice={target} emptyLabel="Add a library first" label="Download to" />
                     ) : (
                         <p className="text-sm text-gray-500 dark:text-gray-400">
-                            {chart.source} doesn&apos;t allow direct downloads for this chart, so it opens in your
-                            browser.
+                            {chart.listings[0].source} doesn&apos;t allow direct downloads for this chart, so it opens
+                            in your browser.
                         </p>
                     )}
                 </div>

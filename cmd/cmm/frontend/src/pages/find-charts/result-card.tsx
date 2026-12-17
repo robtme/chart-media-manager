@@ -93,6 +93,8 @@ const StatusIcon: FC<{ song: model.SearchResult }> = ({ song }) => {
 // except for the artist, album and charter links. Buttons can't nest, hence the layering.
 export const ResultCard: FC<ResultCardProps> = ({ disabled, onDownload, onSearch, queued, song }) => {
     const clickable = !queued && !disabled
+    const sources = [...new Set(song.listings.map((listing) => listing.source))]
+    const onlyChorus = sources.every((source) => source === model.Source.SourceChorus)
 
     return (
         <div
@@ -124,9 +126,15 @@ export const ResultCard: FC<ResultCardProps> = ({ disabled, onDownload, onSearch
                             title={stripTags(song.title)}
                         >
                             <RichText text={song.title} />
-                            <span className="ml-2 inline-flex items-center" title={song.source}>
-                                <SourceLogo source={song.source} />
-                            </span>
+                            {sources.map((source, i) => (
+                                <span
+                                    className={`${i ? 'ml-1' : 'ml-2'} inline-flex items-center`}
+                                    key={source}
+                                    title={source}
+                                >
+                                    <SourceLogo source={source} />
+                                </span>
+                            ))}
                             {song.blocked && (
                                 <span className="ml-2" title={`Cleanup archived this chart as broken: ${song.blocked}`}>
                                     <Badge variant="red">Blocked</Badge>
@@ -185,14 +193,10 @@ export const ResultCard: FC<ResultCardProps> = ({ disabled, onDownload, onSearch
                             <Meta icon={ClockIcon} label="Length" value={formatLength(song.songLength)} />
                         )}
                         <Meta
-                            hint={
-                                song.source === model.Source.SourceChorus
-                                    ? "Chorus doesn't supply this information"
-                                    : undefined
-                            }
+                            hint={onlyChorus ? "Chorus doesn't supply this information" : undefined}
                             icon={ArrowDownTrayIcon}
                             label="Downloads"
-                            value={song.source === model.Source.SourceChorus ? 'N/A' : song.downloads.toLocaleString()}
+                            value={onlyChorus ? 'N/A' : song.downloads.toLocaleString()}
                         />
                     </div>
 

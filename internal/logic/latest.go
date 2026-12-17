@@ -24,12 +24,12 @@ const (
 // latestCharts is a cached first page of the newest charts, before duplicate flagging. It's kept on disk
 // so a restart shows charts straight away. Fingerprint identifies the settings it was fetched under,
 // since requirements and rankings shape the results. Unavailable is set only on an uncached page; see
-// fetchLatest.
+// searchLatest.
 type latestCharts struct {
-	FetchedAt   time.Time            `json:"fetchedAt"`
 	Fingerprint string               `json:"fingerprint"`
 	Pages       int                  `json:"pages"`
 	Results     []model.SearchResult `json:"results"`
+	SearchedAt  time.Time            `json:"searchedAt"`
 	Unavailable []string             `json:"-"`
 }
 
@@ -61,7 +61,7 @@ func (s *Service) LatestCharts(ctx context.Context, scope model.SearchScope, ref
 
 	switch {
 	case refresh || cached == nil || cached.Fingerprint != fingerprint:
-		fetched, err := s.fetchLatest(ctx, settings, fingerprint)
+		fetched, err := s.searchLatest(ctx, settings, fingerprint)
 
 		switch {
 		case err == nil:
@@ -72,11 +72,11 @@ func (s *Service) LatestCharts(ctx context.Context, scope model.SearchScope, ref
 		default:
 			return nil, err
 		}
-	case time.Since(cached.FetchedAt) > latestChartsTTL && s.latestRefreshing.CompareAndSwap(false, true):
+	case time.Since(cached.SearchedAt) > latestChartsTTL && s.latestRefreshing.CompareAndSwap(false, true):
 		s.background.Go(func() {
 			defer s.latestRefreshing.Store(false)
 
-			if _, err := s.fetchLatest(s.ctx, settings, fingerprint); err != nil {
+			if _, err := s.searchLatest(s.ctx, settings, fingerprint); err != nil {
 				s.logger.Warn().Err(err).Msg("Failed to refresh latest charts")
 			}
 		})
@@ -98,15 +98,15 @@ func (s *Service) cachedLatest() *latestCharts {
 	return s.latest.Load()
 }
 
-// fetchLatest fetches the first page of the newest charts and caches it in memory and on disk. Fetches
+// searchLatest fetches the first page of the newest charts and caches it in memory and on disk. Fetches
 // run one at a time, and a caller that waited on another's takes its result instead of fetching again.
-func (s *Service) fetchLatest(ctx context.Context, settings *model.Settings, fingerprint string) (*latestCharts, error) {
+func (s *Service) searchLatest(ctx context.Context, settings *model.Settings, fingerprint string) (*latestCharts, error) {
 	started := time.Now()
 
-	s.latestFetchMu.Lock()
-	defer s.latestFetchMu.Unlock()
+	s.latestMu.Lock()
+	defer s.latestMu.Unlock()
 
-	if cached := s.cachedLatest(); cached != nil && cached.Fingerprint == fingerprint && cached.FetchedAt.After(started) {
+	if cached := s.cachedLatest(); cached != nil && cached.Fingerprint == fingerprint && cached.SearchedAt.After(started) {
 		return cached, nil
 	}
 
@@ -115,7 +115,7 @@ func (s *Service) fetchLatest(ctx context.Context, settings *model.Settings, fin
 		return nil, errors.New("no source returned any charts")
 	}
 
-	fetched := &latestCharts{FetchedAt: time.Now(), Fingerprint: fingerprint, Results: results, Pages: pages, Unavailable: unavailable}
+	fetched := &latestCharts{SearchedAt: time.Now(), Fingerprint: fingerprint, Results: results, Pages: pages, Unavailable: unavailable}
 
 	// A page missing a source isn't cached, or it would stand in for the full feed until it expires;
 	// the next load retries the source instead.
@@ -165,7 +165,8 @@ func newestFirst(response *model.SearchResponse) *model.SearchResponse {
 	return response
 }
 
-// readLatestCache reads a saved first page. A missing or unreadable cache is just a cold start.
+// readLatestCache reads a saved first page. A missing or unreadable cache is just a cold start, as is one
+// with a result nothing could download, without listings.
 func readLatestCache(path string) *latestCharts {
 	if path == "" {
 		return nil
@@ -177,7 +178,8 @@ func readLatestCache(path string) *latestCharts {
 	}
 
 	var cached latestCharts
-	if err = json.Unmarshal(data, &cached); err != nil || len(cached.Results) == 0 {
+	unlisted := func(result model.SearchResult) bool { return len(result.Listings) == 0 }
+	if err = json.Unmarshal(data, &cached); err != nil || len(cached.Results) == 0 || slices.ContainsFunc(cached.Results, unlisted) {
 		return nil
 	}
 

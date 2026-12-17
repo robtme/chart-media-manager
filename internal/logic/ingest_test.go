@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robtme/chart-media-manager/pkg/archive"
 	"github.com/robtme/chart-media-manager/pkg/model"
 )
 
@@ -204,6 +205,62 @@ func TestDeliverSongs(t *testing.T) {
 			t.Fatalf("result = %+v, err = %v, want the song named as failed", result, err)
 		}
 	})
+}
+
+func TestMoveIntoLibrary(t *testing.T) {
+	tests := []struct {
+		name     string
+		existing string
+		song     model.Song
+		want     string
+	}{
+		{
+			name: "pattern places the song",
+			song: model.Song{Artist: "Metallica", Album: "Ride the Lightning", Name: "Fade to Black"},
+			want: filepath.Join(model.DownloadFolder, "Metallica", "Ride the Lightning", "Fade to Black"),
+		},
+		{
+			name:     "a song's folder never holds another song",
+			existing: filepath.Join(model.DownloadFolder, "Metallica", "Master of Puppets"),
+			song:     model.Song{Artist: "Metallica", Album: "Master of Puppets", Name: "Battery"},
+			want:     filepath.Join(model.DownloadFolder, "Metallica - Battery"),
+		},
+		{
+			name: "a song the pattern can't name",
+			want: filepath.Join(model.DownloadFolder, archive.SafeName(" - ")),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, lib := newTestService(t)
+
+			if tt.existing != "" {
+				dir := filepath.Join(lib.Path, tt.existing)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.WriteFile(filepath.Join(dir, songINI), []byte("[song]\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			songDir := filepath.Join(t.TempDir(), "staged")
+			if err := os.MkdirAll(songDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := s.moveIntoLibrary(lib, songDir, &tt.song)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if want := filepath.Join(lib.Path, tt.want); got != want {
+				t.Errorf("moveIntoLibrary = %s, want %s", got, want)
+			}
+		})
+	}
 }
 
 func TestLargestFile(t *testing.T) {

@@ -14,7 +14,7 @@ export const ChartSummary: FC<{ chart: model.SearchResult; meta?: ReactNode }> =
             <RichText text={chart.artist} />
         </span>
         <span className="mt-1 flex items-center gap-1 truncate text-xs text-gray-400 dark:text-gray-500">
-            <SourceLogo className="h-3.5 w-3.5 shrink-0" source={chart.source} />
+            <SourceLogo className="h-3.5 w-3.5 shrink-0" source={chart.listings[0].source} />
             {chart.charter && (
                 <>
                     by <RichText text={chart.charter} />

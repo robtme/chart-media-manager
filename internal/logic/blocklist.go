@@ -68,10 +68,10 @@ func (s *Service) FindAllBlocklists(ctx context.Context) (*model.Blocklist, erro
 	for _, server := range servers {
 		wg.Go(func() {
 			// Bounded as for searches, so one hung server doesn't hold up the whole listing.
-			fetchCtx, cancel := context.WithTimeout(ctx, serverBlocklistTimeout)
+			blocklistCtx, cancel := context.WithTimeout(ctx, serverBlocklistTimeout)
 			defer cancel()
 
-			serverEntries, err := s.serverBlocklist(fetchCtx, server.ID)
+			serverEntries, err := s.serverBlocklist(blocklistCtx, server.ID)
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -120,10 +120,10 @@ func (s *Service) cachedServerBlocklist(ctx context.Context, serverID string) []
 		return entries
 	}
 
-	fetchCtx, cancel := context.WithTimeout(ctx, serverBlocklistTimeout)
+	blocklistCtx, cancel := context.WithTimeout(ctx, serverBlocklistTimeout)
 	defer cancel()
 
-	entries, err := s.serverBlocklist(fetchCtx, serverID)
+	entries, err := s.serverBlocklist(blocklistCtx, serverID)
 	if err != nil {
 		// Only the server's failure is remembered; a cancelled search mustn't unhide its charts for a TTL.
 		if ctx.Err() != nil {

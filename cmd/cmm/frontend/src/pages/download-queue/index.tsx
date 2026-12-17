@@ -124,7 +124,7 @@ const DownloadQueue: FC = () => {
                                 </tr>
                             ) : (
                                 pageJobs.map((job) => {
-                                    const link = job.result.manualDownloadURL || job.result.downloadURL
+                                    const link = job.result.manualDownloadURL || job.result.listings[0].downloadURL
 
                                     return (
                                         <tr key={job.id}>
@@ -140,8 +140,10 @@ const DownloadQueue: FC = () => {
                                                         </div>
                                                         <div className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
                                                             <SourceLogo className="h-3.5 w-3.5" source={job.source} />
-                                                            {job.result.downloadFormat && (
-                                                                <span>Format: {job.result.downloadFormat}</span>
+                                                            {job.result.listings[0].downloadFormat && (
+                                                                <span>
+                                                                    Format: {job.result.listings[0].downloadFormat}
+                                                                </span>
                                                             )}
                                                             {job.size > 0 && <span>{formatSize(job.size)}</span>}
                                                         </div>

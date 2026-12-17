@@ -130,8 +130,8 @@ func (s *Service) ImportLibraryManifest(ctx context.Context, libraryID string, p
 	return &counts, nil
 }
 
-// fetchManifestURL fetches a manifest hosted as a plain file, or nil when it's unchanged since etag.
-func fetchManifestURL(ctx context.Context, link string, etag string) (*model.LibraryManifest, string, error) {
+// getManifest fetches a manifest hosted as a plain file, or nil when it's unchanged since etag.
+func getManifest(ctx context.Context, link string, etag string) (*model.LibraryManifest, string, error) {
 	if !isPublicHTTPS(link) {
 		return nil, "", errManifestURL
 	}
@@ -230,20 +230,21 @@ func originResult(song *model.Song) (model.SearchResult, bool) {
 		Album:       song.Album,
 		Artist:      song.Artist,
 		Charter:     song.Charter,
-		HostURL:     originURL(song),
 		Instruments: song.Instruments,
-		MD5:         song.DownloadHash,
 		Title:       song.Name,
 	}
+	listing := model.Listing{MD5: song.DownloadHash, HostURL: originURL(song)}
 
 	switch {
 	case hasMirror(song):
-		result.Source, result.DownloadURL = model.SourceChorus, chorus.MirrorURL(song.DownloadHash)
-	case result.HostURL != "":
-		result.Source, result.DownloadURL = model.SourceRhythmVerse, result.HostURL
+		listing.Source, listing.DownloadURL = model.SourceChorus, chorus.MirrorURL(song.DownloadHash)
+	case listing.HostURL != "":
+		listing.Source, listing.DownloadURL = model.SourceRhythmVerse, listing.HostURL
 	default:
 		return result, false
 	}
+
+	result.Listings = []model.Listing{listing}
 
 	return result, true
 }

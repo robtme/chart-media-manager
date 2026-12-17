@@ -500,7 +500,7 @@ linters:
     rules:
       # Binary format parsers: offsets and field widths come from the format specs, and conversions
       # are bounds-checked against the input first.
-      - path: 'pkg/(audio|midi|sng)/'
+      - path: 'pkg/((audio|sng)/|notes/midi)'
         text: '^(Magic number|G115)'
         linters: [ mnd, gosec ]
       # Cobra subcommands repeat names like "list" across parents.

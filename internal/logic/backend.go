@@ -11,8 +11,8 @@ import (
 	"github.com/robtme/chart-media-manager/pkg/model"
 )
 
-// songFetcher stages songs from a remote or server library's source for ingest.
-type songFetcher struct {
+// songDownloader stages songs from a remote or server library's source for ingest.
+type songDownloader struct {
 	// source returns how to stage song.
 	source func(song *model.Song) ingestSource
 	// fromOrigin is set when songs with an origin are downloaded from there instead (see originSource).
@@ -35,10 +35,10 @@ type libraryBackend interface {
 	// deleteSong deletes a song, active or archived, with its files. On a server library a downloaded copy
 	// goes from the server too, or the next sync would bring it back.
 	deleteSong(ctx context.Context, songID string) (err error)
-	// fetcher returns how to download songs from a remote or server library's source. A remote library's
+	// downloader returns how to download songs from a remote or server library's source. A remote library's
 	// songs with an origin download from there, sparing the owner's bandwidth, and the rest (or an origin
 	// that fails) from the share; a manifest link has no share, so only origins.
-	fetcher(ctx context.Context) (fetcher songFetcher, err error)
+	downloader(ctx context.Context) (downloader songDownloader, err error)
 	// generateAll (re)generates the lower difficulties of every song in the library, reporting progress. A
 	// server library generates on the server, then in its synced folder's copies.
 	generateAll(ctx context.Context, onProgress model.ProgressFunc) (err error)
@@ -131,8 +131,8 @@ func (s *Service) GenerateLibraryDifficulties(ctx context.Context, libraryID str
 	return b.generateAll(ctx, onProgress)
 }
 
-// GenerateSongDifficulties generates the Hard, Medium and Easy parts a song's notes.chart lacks from its
-// Expert ones, per chart.Reduce, replacing any generated before. It returns the sections generated and
+// GenerateSongDifficulties generates the Hard, Medium and Easy parts a song's notes file lacks from its
+// Expert ones, per notes.Reduce, replacing any generated before. It returns the sections generated and
 // records them in song.ini.
 func (s *Service) GenerateSongDifficulties(ctx context.Context, libraryID string, songID string) ([]string, error) {
 	b, err := s.backend(ctx, libraryID)
@@ -262,13 +262,13 @@ func (s *Service) backendOf(library *model.Library) (libraryBackend, error) { //
 
 // catalogSongs lists a remote or server library's active songs (see mergeCatalog). A source that can't be
 // reached still lists what's downloaded here.
-func (s *Service) catalogSongs(ctx context.Context, library *model.Library, fetch func() ([]*model.Song, error)) ([]*model.Song, error) {
+func (s *Service) catalogSongs(ctx context.Context, library *model.Library, load func() ([]*model.Song, error)) ([]*model.Song, error) {
 	local, err := s.songRows(ctx, library.ID, new(false))
 	if err != nil {
 		return nil, err
 	}
 
-	catalog, err := fetch()
+	catalog, err := load()
 	if err != nil {
 		// A cancelled call's result is dropped, so there's nothing to fall back to or warn about.
 		if ctx.Err() != nil {
@@ -453,8 +453,8 @@ func (unsupportedBackend) deleteSong(context.Context, string) error {
 	return model.ErrLibraryUnsupported
 }
 
-func (unsupportedBackend) fetcher(context.Context) (songFetcher, error) {
-	return songFetcher{}, model.ErrLibraryUnsupported
+func (unsupportedBackend) downloader(context.Context) (songDownloader, error) {
+	return songDownloader{}, model.ErrLibraryUnsupported
 }
 
 func (unsupportedBackend) generateAll(context.Context, model.ProgressFunc) error {
@@ -552,9 +552,9 @@ func (b *remoteBackend) deleteSong(ctx context.Context, songID string) error {
 	return b.s.deleteSongRow(ctx, b.lib, song)
 }
 
-func (b *remoteBackend) fetcher(context.Context) (songFetcher, error) {
+func (b *remoteBackend) downloader(context.Context) (songDownloader, error) {
 	if isManifestURL(b.lib.URL) {
-		return songFetcher{fromOrigin: true, source: func(song *model.Song) ingestSource {
+		return songDownloader{fromOrigin: true, source: func(song *model.Song) ingestSource {
 			source := b.s.originSource(song, nil)
 			stage := source.stage
 			source.stage = func(ctx context.Context, dir string) error {
@@ -572,15 +572,15 @@ func (b *remoteBackend) fetcher(context.Context) (songFetcher, error) {
 
 	share, err := newRemoteClient(b.lib.URL)
 	if err != nil {
-		return songFetcher{}, err
+		return songDownloader{}, err
 	}
 
-	return songFetcher{fromOrigin: true, source: func(song *model.Song) ingestSource {
+	return songDownloader{fromOrigin: true, source: func(song *model.Song) ingestSource {
 		if hasOrigin(song) {
 			return b.s.originSource(song, share.DownloadSong)
 		}
 
-		return fetchedSource(song, share.DownloadSong)
+		return downloadedSource(song, share.DownloadSong)
 	}}, nil
 }
 
@@ -689,14 +689,14 @@ func (b *serverBackend) deleteSong(ctx context.Context, songID string) error {
 	)
 }
 
-func (b *serverBackend) fetcher(ctx context.Context) (songFetcher, error) {
+func (b *serverBackend) downloader(ctx context.Context) (songDownloader, error) {
 	admin, err := b.client(ctx)
 	if err != nil {
-		return songFetcher{}, err
+		return songDownloader{}, err
 	}
 
-	return songFetcher{source: func(song *model.Song) ingestSource {
-		return fetchedSource(song, func(ctx context.Context, songID string, dst io.Writer) error {
+	return songDownloader{source: func(song *model.Song) ingestSource {
+		return downloadedSource(song, func(ctx context.Context, songID string, dst io.Writer) error {
 			return admin.DownloadAdminSong(ctx, b.lib.ServerLibraryID, songID, dst)
 		})
 	}}, nil

@@ -13,6 +13,7 @@ export {
     Library,
     LibraryCapabilities,
     LibraryType,
+    Listing,
     Log,
     LogFilter,
     ManifestImportResult,

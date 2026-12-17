@@ -105,12 +105,12 @@ type Service struct {
 	indexLocks sync.Map
 
 	// latest caches the first page of the newest charts, loaded from latestPath by latestLoad on first
-	// use. latestFetchMu runs fetches one at a time, and latestRefreshing keeps background refreshes to
+	// use. latestMu runs fetches one at a time, and latestRefreshing keeps background refreshes to
 	// one at a time.
 	latest           atomic.Pointer[latestCharts]
 	latestLoad       sync.Once
 	latestPath       string
-	latestFetchMu    sync.Mutex
+	latestMu         sync.Mutex
 	latestRefreshing atomic.Bool
 
 	// artDir caches album art thumbnails between runs; "" disables it. artSweep prunes it once per run.

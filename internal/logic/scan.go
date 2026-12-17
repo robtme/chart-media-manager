@@ -18,9 +18,8 @@ import (
 	"sync"
 
 	"github.com/robtme/chart-media-manager/pkg/audio"
-	"github.com/robtme/chart-media-manager/pkg/chart"
-	"github.com/robtme/chart-media-manager/pkg/midi"
 	"github.com/robtme/chart-media-manager/pkg/model"
+	"github.com/robtme/chart-media-manager/pkg/notes"
 )
 
 // Difficulty names as charts spell them.
@@ -115,7 +114,7 @@ func chartedDifficulties(sequences map[string]map[string]string) map[string][]st
 	charted := make(map[string][]string, len(sequences))
 
 	for instrument, difficulties := range sequences {
-		for _, difficulty := range chart.Difficulties {
+		for _, difficulty := range notes.Difficulties {
 			if _, ok := difficulties[difficulty]; ok {
 				charted[instrument] = append(charted[instrument], difficulty)
 			}
@@ -254,7 +253,7 @@ func identicalNotesReason(identical map[string][]string) string {
 	for instrument, difficulties := range identical {
 		difficulties = slices.Clone(difficulties)
 		slices.SortFunc(difficulties, func(a string, b string) int {
-			return cmp.Compare(slices.Index(chart.Difficulties, a), slices.Index(chart.Difficulties, b))
+			return cmp.Compare(slices.Index(notes.Difficulties, a), slices.Index(notes.Difficulties, b))
 		})
 		reasons = append(reasons, fmt.Sprintf("%s (%s)", prettyInstrumentName(instrument), strings.Join(difficulties, ", ")))
 	}
@@ -463,31 +462,17 @@ func (s *Service) processINIFile(iniPath string) *model.Song {
 
 	absPath, _ := filepath.Abs(iniPath)
 	parentDir := filepath.Clean(filepath.Dir(absPath))
-	notesChartPath, hasChartFile := findFold(parentDir, notesChart)
-	notesMidPath, hasMidFile := findFold(parentDir, notesMid)
+	notesPath, isMIDI := findNotes(parentDir)
 
 	var chartData map[string][]string
-	hasNotesChart := false
-	hasNotesMid := false
 	hasValidDifficulty := false
 
 	var identicalNotes map[string][]string
 
-	// A song has one notes file; .chart wins when both exist.
-	var notesPath string
-	var sequences func(string) (map[string]map[string]string, error)
-
-	switch {
-	case hasChartFile:
-		hasNotesChart, notesPath, sequences = true, notesChartPath, chart.Sequences
-	case hasMidFile:
-		hasNotesMid, notesPath, sequences = true, notesMidPath, midi.Sequences
-	}
-
 	generated := generatedSections(section)
 
-	if sequences != nil {
-		parsed, err := sequences(notesPath)
+	if notesPath != "" {
+		parsed, err := notes.Sequences(notesPath)
 		if _, isReadErr := errors.AsType[*fs.PathError](err); isReadErr {
 			s.logger.Warn().Err(err).Str("path", notesPath).Msg("Skipping song whose chart couldn't be read")
 
@@ -520,8 +505,8 @@ func (s *Service) processINIFile(iniPath string) *model.Song {
 		Year:               year,
 		Icon:               icon,
 		Charter:            charter,
-		HasNotesChart:      hasNotesChart,
-		HasNotesMid:        hasNotesMid,
+		HasNotesChart:      notesPath != "" && !isMIDI,
+		HasNotesMid:        isMIDI,
 		HasValidDifficulty: hasValidDifficulty,
 		AudioCodec:         audioCodec,
 		AudioBitrate:       audioBitrate,
@@ -689,7 +674,7 @@ func withoutSections(sequences map[string]map[string]string, sections []string) 
 	}
 
 	for _, section := range sections {
-		if diff, inst, ok := chart.SectionParts(section); ok {
+		if diff, inst, ok := notes.SectionParts(section); ok {
 			delete(kept[inst], diff)
 		}
 	}

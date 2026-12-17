@@ -196,7 +196,7 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
             const question =
                 'Direct download is not supported for this source. Would you like to open the download page in your browser?'
             if (await confirm('Manual Download Required', question)) {
-                void openExternal(result.downloadURL)
+                void openExternal(result.listings[0].downloadURL)
             }
             return
         }
@@ -347,34 +347,25 @@ const FindCharts: FC<FindChartsProps> = ({ linkedArtist, onReset }) => {
                             size="sm"
                         />
 
-                        <div className="flex-1" />
-
-                        <div className="pb-1">
+                        <div className="flex flex-1 flex-wrap justify-end gap-x-4 gap-y-1 pb-1">
                             <CheckboxField
                                 checked={showDuplicates}
                                 label="Show duplicates"
                                 onChange={setShowDuplicates}
                             />
-                        </div>
-                        <div className="pb-1">
                             <CheckboxField
                                 checked={showNonMatching}
                                 label="Show non-matching"
                                 onChange={setShowNonMatching}
                             />
-                        </div>
-                        <div className="pb-1">
                             <CheckboxField checked={showBlocked} label="Show blocked" onChange={setShowBlocked} />
-                        </div>
-                        <div
-                            className="pb-1"
-                            title="Orders this page; only RhythmVerse counts downloads, so Chorus charts come after"
-                        >
-                            <CheckboxField
-                                checked={sortByDownloads}
-                                label="Most downloads first"
-                                onChange={setSortByDownloads}
-                            />
+                            <div title="Orders this page; only RhythmVerse counts downloads, so Chorus charts come after">
+                                <CheckboxField
+                                    checked={sortByDownloads}
+                                    label="Most downloads first"
+                                    onChange={setSortByDownloads}
+                                />
+                            </div>
                         </div>
                     </div>
                 </form>

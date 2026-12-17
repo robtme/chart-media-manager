@@ -11,7 +11,7 @@ import (
 var (
 	ErrSongMissingDirectory = errors.New("song: directory is required")
 	ErrSongMissingLibraryID = errors.New("song: library id is required")
-	ErrSongNoChart          = errors.New("song: generating difficulties needs a notes.chart")
+	ErrSongNoChart          = errors.New("song: generating difficulties needs a notes.chart or notes.mid")
 )
 
 // Song is one chart folder in a library.

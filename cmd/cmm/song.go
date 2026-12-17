@@ -22,7 +22,7 @@ func (a *App) FindSongsByLibraryID(ctx context.Context, libraryID string, filter
 	return a.logic.FindSongsByLibraryID(ctx, libraryID, filter)
 }
 
-// GenerateSongDifficulties generates the Hard, Medium and Easy parts a song's notes.chart lacks from its
+// GenerateSongDifficulties generates the Hard, Medium and Easy parts a song's notes file lacks from its
 // Expert ones, replacing any generated before, and returns the chart sections generated.
 func (a *App) GenerateSongDifficulties(ctx context.Context, libraryID string, songID string) ([]string, error) {
 	return a.logic.GenerateSongDifficulties(ctx, libraryID, songID)

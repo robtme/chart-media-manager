@@ -150,7 +150,7 @@ export const CleanupTab: FC<{ settings: model.Settings; update: SettingsPatch }>
             </Group>
 
             <Group
-                description="Hard, Medium and Easy generated from Expert for guitar, bass and keys parts that lack them (.chart only). They count toward required difficulties, but a hand-charted copy of a song wins over a generated one."
+                description="Hard, Medium and Easy generated from Expert for guitar, bass and keys parts that lack them. They count toward required difficulties, but a hand-charted copy of a song wins over a generated one."
                 title="Generated difficulties"
             >
                 <Row

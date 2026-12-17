@@ -40,8 +40,8 @@ type ingestSource struct {
 	stage      func(ctx context.Context, dir string) error
 }
 
-// songFetch writes a remote or server library's song archive to dst.
-type songFetch func(ctx context.Context, songID string, dst io.Writer) error
+// downloadSong writes a remote or server library's song archive to dst.
+type downloadSong func(ctx context.Context, songID string, dst io.Writer) error
 
 // archiveIngested archives what a cleanup of library would among songs just delivered to it
 // (absolute directories): the invalid ones, and the worse copy of each duplicate they form, which may
@@ -166,8 +166,8 @@ func (s *Service) convertPackage(ctx context.Context, dir string, converting fun
 	return nil
 }
 
-// deliverSongs moves each song folder under root into the library's download folder and indexes it,
-// then archives what a cleanup of the library would.
+// deliverSongs moves each song folder under root to where moveIntoLibrary puts it and indexes it, then
+// archives what a cleanup of the library would.
 func (s *Service) deliverSongs(ctx context.Context, settings *model.Settings, library *model.Library, root string) (*model.IngestResult, error) {
 	iniPaths, err := findSongINIs(root)
 	if err != nil {
@@ -226,9 +226,9 @@ func (s *Service) deliverSongs(ctx context.Context, settings *model.Settings, li
 	return result, err
 }
 
-// fetchedSource stages a song archive downloaded from a remote or server library's source, spooled to a
+// downloadedSource stages a song archive downloaded from a remote or server library's source, spooled to a
 // file beside dir so a song with video never sits whole in memory.
-func fetchedSource(song *model.Song, fetch songFetch) ingestSource {
+func downloadedSource(song *model.Song, download downloadSong) ingestSource {
 	return ingestSource{name: song.Name, stage: func(ctx context.Context, dir string) error {
 		spool := dir + ".tar.zst"
 		defer os.Remove(spool)
@@ -238,7 +238,7 @@ func fetchedSource(song *model.Song, fetch songFetch) ingestSource {
 			return fmt.Errorf("create download file: %w", err)
 		}
 
-		err = fetch(ctx, song.ID, file)
+		err = download(ctx, song.ID, file)
 		if closeErr := file.Close(); err == nil {
 			err = closeErr
 		}
@@ -380,13 +380,35 @@ func largestFile(dir string) (string, error) {
 	return largest, nil
 }
 
-// moveIntoLibrary moves songDir to a free "Artist - Name" folder under the library's download folder.
+// moveIntoLibrary moves songDir to a free folder where the organization pattern puts the song, or an
+// "Artist - Name" folder under the library's download folder when the pattern can't place it alone.
 func (s *Service) moveIntoLibrary(library *model.Library, songDir string, song *model.Song) (string, error) {
 	// One lock for every delivery, so concurrent syncs can't claim the same free folder name.
 	s.deliverMu.Lock()
 	defer s.deliverMu.Unlock()
 
-	return s.moveToFreeDir(songDir, filepath.Join(library.Path, model.DownloadFolder, archive.SafeName(fmt.Sprintf("%s - %s", song.Artist, song.Name))))
+	pattern := s.settings.Load().FolderOrganizationPattern
+	relPath := formatFolderName(pattern, song)
+	target := filepath.Join(library.Path, relPath)
+
+	// A pattern the song fills nothing of, or one that puts it inside another song's folder, would leave
+	// two songs in one tree, and deleting the outer song would delete both.
+	if relPath == formatFolderName(pattern, &model.Song{}) || insideSong(library.Path, target) {
+		target = filepath.Join(library.Path, model.DownloadFolder, archive.SafeName(fmt.Sprintf("%s - %s", song.Artist, song.Name)))
+	}
+
+	return s.moveToFreeDir(songDir, target)
+}
+
+// insideSong reports whether a folder between root and dir, both excluded, already holds a song.
+func insideSong(root string, dir string) bool {
+	for parent := filepath.Dir(dir); parent != root && isWithin(root, parent); parent = filepath.Dir(parent) {
+		if _, err := os.Stat(filepath.Join(parent, songINI)); err == nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 // pathSources stages local files and folders: folders are copied, archives extracted, and anything

@@ -25,7 +25,7 @@ import (
 
 // Version is the pinned Onyx release. Bump it with assets, taking each digest from GitHub's release
 // API (assets[].digest), and with the Dockerfile's ONYX_VERSION and ONYX_SHA256.
-const Version = "20261016"
+const Version = "20261111"
 
 const (
 	execMode = 0o755
@@ -40,11 +40,11 @@ const (
 // assets names each platform's release asset and its SHA-256 digest; a download is only installed when
 // it matches. Windows takes the command-line build, a zip that installs without an admin prompt.
 var assets = map[string]struct{ name, digest string }{
-	"darwin/amd64":  {"onyx-" + Version + "-macos-x64.zip", "876aa65fa1b7f6ce1f30e2e6f4e5f8738e63cf4f0e5a535d4a64e55ad1021d19"},
-	"darwin/arm64":  {"onyx-" + Version + "-macos-arm64.zip", "dbe19751a397a9605b13f7766b4b267526279a3e1c78fb7bf3e7610143d27af8"},
-	"linux/amd64":   {"onyx-" + Version + "-linux-x64.AppImage", "dc9f8615489b69bbde2a318e17507760877b345897e41822d998e82f0669c193"},
-	"windows/amd64": {"onyx-command-line-" + Version + "-windows-x64.zip", "d6131d67cef8d442590a618bcc2d582f5332fd0aa7077547a02f02d34958288c"},
-	"windows/arm64": {"onyx-command-line-" + Version + "-windows-x64.zip", "d6131d67cef8d442590a618bcc2d582f5332fd0aa7077547a02f02d34958288c"},
+	"darwin/amd64":  {"onyx-" + Version + "-macos-x64.zip", "311f57dee1443813f3762e3f48888529b92518bfae1ff15c0a0cf6aab503e0c7"},
+	"darwin/arm64":  {"onyx-" + Version + "-macos-arm64.zip", "2ec3054f7c0bf8a52db7d8cce7103fd7efbc81b7a0718dcd38c6ad1f1d5d7b3f"},
+	"linux/amd64":   {"onyx-" + Version + "-linux-x64.AppImage", "f5a0d03c7ba30b2283008e129bfab42e0e901eb76729213fa06b45c09963f995"},
+	"windows/amd64": {"onyx-command-line-" + Version + "-windows-x64.zip", "6d67c8596eedd72c5337f3f189fc6c17c9e6f06bcc2b11c4b6fdea9be0d07abc"},
+	"windows/arm64": {"onyx-command-line-" + Version + "-windows-x64.zip", "6d67c8596eedd72c5337f3f189fc6c17c9e6f06bcc2b11c4b6fdea9be0d07abc"},
 }
 
 // errChecksumMismatch means a download doesn't match its published digest, so it's never run.

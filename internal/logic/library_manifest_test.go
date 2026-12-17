@@ -109,7 +109,7 @@ func TestImportLibraryManifest(t *testing.T) {
 	}
 
 	queue := s.FindDownloadQueue()
-	if len(queue) != 2 || queue[0].Source != model.SourceChorus || queue[1].Result.DownloadURL != link {
+	if len(queue) != 2 || queue[0].Source != model.SourceChorus || queue[1].Result.Listings[0].DownloadURL != link {
 		t.Errorf("queue = %+v, want the mirror then the link", queue)
 	}
 

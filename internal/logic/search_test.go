@@ -23,8 +23,8 @@ func TestCharterRank(t *testing.T) {
 	settings := &model.Settings{CharterRankings: map[string]int{"harm": 1, "harmonix": 5}}
 
 	tests := []struct {
-		name    string
 		charter string
+		name    string
 		want    int
 	}{
 		{name: "best of several matching keys", charter: "Harmonix Official", want: 5},
@@ -71,7 +71,7 @@ func TestCheckRequirements(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ok, unknown, reason := checkRequirements(settings, tt.instruments)
 			if ok != tt.wantOK || unknown != tt.wantUnknown || reason != tt.wantReason {
-				t.Errorf("checkRequirements(%v) = %v, %v, %q; want %v, %v, %q", tt.instruments, ok, unknown, reason, tt.wantOK, tt.wantUnknown, tt.wantReason)
+				t.Errorf("checkRequirements(%v) = %v, %v, %q, want %v, %v, %q", tt.instruments, ok, unknown, reason, tt.wantOK, tt.wantUnknown, tt.wantReason)
 			}
 		})
 	}
@@ -99,10 +99,10 @@ func TestChorusResults(t *testing.T) {
 		}
 
 		tests := []struct {
+			blocked bool
+			ignored []string
 			name    string
 			song    *chorus.Song
-			ignored []string
-			blocked bool
 		}{
 			{name: "three identical difficulties", song: song("x", "x", "x", "y"), blocked: true},
 			{name: "two identical difficulties are normal", song: song("x", "x", "y", "z")},
@@ -115,7 +115,7 @@ func TestChorusResults(t *testing.T) {
 				results := chorusResults(&model.Settings{IdenticalNotesIgnored: tt.ignored}, []*chorus.Song{tt.song})
 
 				if got := results[0].Blocked != ""; got != tt.blocked {
-					t.Errorf("blocked = %q, want blocked %v", results[0].Blocked, tt.blocked)
+					t.Errorf("chorusResults blocked = %q, want blocked %v", results[0].Blocked, tt.blocked)
 				}
 			})
 		}
@@ -132,9 +132,9 @@ func TestCompareResults(t *testing.T) {
 	full := map[string][]string{"guitar": {difficultyEasy, difficultyMedium, difficultyHard, difficultyExpert}}
 
 	tests := []struct {
-		name string
 		a    model.SearchResult
 		b    model.SearchResult
+		name string
 		want int
 	}{
 		{
@@ -191,24 +191,47 @@ func TestCompareResults(t *testing.T) {
 }
 
 func TestDeduplicateResults(t *testing.T) {
+	listing := func(source model.Source, id string) []model.Listing {
+		return []model.Listing{{Source: source, SourceID: id}}
+	}
 	results := []model.SearchResult{
-		{Title: "B", Artist: "X", Source: model.SourceRhythmVerse, SortValue: 1},
-		{Title: "A", Artist: "X", Source: model.SourceRhythmVerse, SortValue: 1},
-		{Title: "B", Artist: "X", Source: model.SourceChorus, SortValue: 0},
-		{Title: "A", Artist: "X", Source: model.SourceRhythmVerse, SortValue: 9},
+		{Title: "B", Artist: "X", Listings: listing(model.SourceRhythmVerse, "b-rv"), SortValue: 1, Downloads: 5},
+		{Title: "One", Artist: "X", Listings: listing(model.SourceRhythmVerse, "a-old"), SortValue: 1},
+		{Title: "B", Artist: "X", Listings: listing(model.SourceChorus, "b-chorus"), SortValue: 0},
+		{Title: "One", Artist: "X", Listings: listing(model.SourceRhythmVerse, "a-new"), SortValue: 9},
+		{Title: "B", Artist: "X", Listings: listing(model.SourceRhythmVerse, "b-rv2"), SortValue: 2, Downloads: 3},
+		{Title: "?", Artist: "X", Listings: listing(model.SourceRhythmVerse, "untitled-1")},
+		{Title: "!!!", Artist: "X", Listings: listing(model.SourceRhythmVerse, "untitled-2")},
 	}
 
 	got := deduplicateResults(results)
 
-	if len(got) != 2 || got[0].Title != "B" || got[0].Source != model.SourceChorus || got[1].Title != "A" || got[1].SortValue != 9 {
-		t.Fatalf("deduplicateResults = %+v", got)
+	ids := func(result model.SearchResult) []string {
+		var ids []string
+		for _, l := range result.Listings {
+			ids = append(ids, l.SourceID)
+		}
+
+		return ids
+	}
+
+	if len(got) != 4 || got[0].Title != "B" || got[1].Title != "One" || got[1].SortValue != 9 || got[2].Title != "?" || got[3].Title != "!!!" {
+		t.Fatalf("deduplicateResults = %+v, want B, One with sort value 9, then the untitled charts apart", got)
+	}
+
+	if want := []string{"b-chorus", "b-rv", "b-rv2"}; !slices.Equal(ids(got[0]), want) || got[0].Downloads != 8 {
+		t.Errorf("B listings = %v with %d downloads, want %v with 8", ids(got[0]), got[0].Downloads, want)
+	}
+
+	if want := []string{"a-new", "a-old"}; !slices.Equal(ids(got[1]), want) {
+		t.Errorf("One listings = %v, want %v", ids(got[1]), want)
 	}
 }
 
 func TestGroupResults(t *testing.T) {
 	settings := &model.Settings{CharterRankings: map[string]int{"harmonix": 10}}
 	chart := func(title string, charter string) model.SearchResult {
-		return model.SearchResult{Artist: "Band", Title: title, Charter: charter, SourceID: charter}
+		return model.SearchResult{Artist: "Band", Title: title, Charter: charter, Listings: []model.Listing{{SourceID: charter}}}
 	}
 
 	tests := []struct {
@@ -282,8 +305,8 @@ func TestRhythmVerseDifficulties(t *testing.T) {
 func TestSourcePages(t *testing.T) {
 	tests := []struct {
 		name       string
-		threshold  int
 		page       int
+		threshold  int
 		wantChorus int
 		wantRV     int
 	}{
@@ -298,7 +321,7 @@ func TestSourcePages(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			chorusPage, rvPage := sourcePages(&model.Settings{AutoPaginateThreshold: tt.threshold}, tt.page)
 			if chorusPage != tt.wantChorus || rvPage != tt.wantRV {
-				t.Fatalf("sourcePages(%d) = %d, %d; want %d, %d", tt.page, chorusPage, rvPage, tt.wantChorus, tt.wantRV)
+				t.Fatalf("sourcePages(%d) = %d, %d, want %d, %d", tt.page, chorusPage, rvPage, tt.wantChorus, tt.wantRV)
 			}
 		})
 	}
@@ -332,7 +355,7 @@ func TestLibraryArtists(t *testing.T) {
 	}
 
 	if len(first) != librarySampleSize || slices.Contains(first, "Archived Artist") {
-		t.Fatalf("got %d artists %v; want %d live ones", len(first), first, librarySampleSize)
+		t.Fatalf("got %d artists %v, want %d live ones", len(first), first, librarySampleSize)
 	}
 
 	if !slices.IsSortedFunc(first, func(a string, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) }) {
@@ -365,16 +388,16 @@ func TestChorusRequest(t *testing.T) {
 func TestSearchCached(t *testing.T) {
 	s := &Service{searchCache: cache.New[string, any]()}
 	calls := 0
-	fetch := func() (int, error) {
+	load := func() (int, error) {
 		calls++
 
 		return calls, nil
 	}
 
-	_, _ = searchCached(s, "ok", fetch)
+	_, _ = searchCached(s, "ok", load)
 
-	if got, err := searchCached(s, "ok", fetch); err != nil || got != 1 || calls != 1 {
-		t.Fatalf("repeat search = %d, %v after %d fetches; want the cached 1 after 1 fetch", got, err, calls)
+	if got, err := searchCached(s, "ok", load); err != nil || got != 1 || calls != 1 {
+		t.Fatalf("repeat search = %d, %v after %d fetches, want the cached 1 after 1 fetch", got, err, calls)
 	}
 
 	failing := func() (int, error) {
@@ -387,7 +410,7 @@ func TestSearchCached(t *testing.T) {
 	_, _ = searchCached(s, "down", failing)
 
 	if calls != 3 {
-		t.Fatalf("failed search fetched %d times; want it retried, not cached", calls-1)
+		t.Fatalf("failed search fetched %d times, want it retried, not cached", calls-1)
 	}
 }
 

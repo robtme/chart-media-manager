@@ -132,7 +132,7 @@ const Library: FC = () => {
                         badge={lib.type}
                         key={lib.id}
                         name={lib.name}
-                        subtitle={lib.type === model.LibraryType.LibraryLocal ? lib.path : lib.url}
+                        subtitle={lib.type === model.LibraryType.LibraryLocal ? lib.path : lib.url.split('?')[0]}
                         to={`/library/${lib.id}`}
                         variant={libraryVariant(lib)}
                     />

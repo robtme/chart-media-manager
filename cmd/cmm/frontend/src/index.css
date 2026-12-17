@@ -23,6 +23,15 @@
         border-color: var(--color-gray-200, currentcolor);
     }
 
+    /* Native scrollbars and controls follow the theme (WebView2 draws them light otherwise). */
+    .dark {
+        color-scheme: dark;
+    }
+
+    * {
+        scrollbar-width: thin;
+    }
+
     button:not(:disabled),
     [role='button']:not(:disabled) {
         cursor: pointer;

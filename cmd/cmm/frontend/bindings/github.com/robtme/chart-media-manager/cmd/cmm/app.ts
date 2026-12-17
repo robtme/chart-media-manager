@@ -209,7 +209,7 @@ export function GenerateLibraryDifficulties(libraryID: string): $CancellableProm
 }
 
 /**
- * GenerateSongDifficulties generates the Hard, Medium and Easy parts a song's notes.chart lacks from its
+ * GenerateSongDifficulties generates the Hard, Medium and Easy parts a song's notes file lacks from its
  * Expert ones, replacing any generated before, and returns the chart sections generated.
  */
 export function GenerateSongDifficulties(libraryID: string, songID: string): $CancellablePromise<string[]> {

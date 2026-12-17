@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -33,13 +34,14 @@ func TestUpdateMetadataAfterDownload(t *testing.T) {
 		"charter": "Charter Name",
 	}
 
+	// A nil expected means the download has no chart: it fails, and no song.ini may be written.
 	tests := []struct {
-		files map[string]string
-		// expected nil means the download has no chart: it fails, and no song.ini may be written.
 		expected map[string]string
-		name     string
+		files    map[string]string
 		iniPath  string
+		name     string
 		result   model.SearchResult
+		listing  model.Listing
 	}{
 		{
 			name:     "Missing song.ini next to chart",
@@ -80,7 +82,7 @@ name =
 			expected: full,
 		},
 		{
-			// Filling these as lowercase duplicates left the empty originals, which reads return first.
+			// Filled as lowercase duplicates, the empty originals would remain, and reads return them first.
 			name: "Empty capitalized keys",
 			files: map[string]string{"song.ini": `[song]
 Artist =
@@ -116,7 +118,8 @@ name = Track #9; live
 cmm_download_url = https://old.example/gone
 `},
 			iniPath: "song.ini",
-			result:  model.SearchResult{Title: "T", Source: model.SourceChorus, HostURL: "https://drive.google.com/file/d/abc", MD5: "125578d1"},
+			result:  model.SearchResult{Title: "T"},
+			listing: model.Listing{Source: model.SourceChorus, HostURL: "https://drive.google.com/file/d/abc", MD5: "125578d1"},
 			expected: map[string]string{
 				downloadHashKey:   "125578d1",
 				downloadSourceKey: string(model.SourceChorus),
@@ -147,7 +150,7 @@ cmm_download_url = https://old.example/gone
 			}
 
 			// A download with nothing indexable must fail rather than count as completed.
-			if err := s.updateMetadataAfterDownload(destDir, tt.result); (err != nil) != (tt.expected == nil) {
+			if err := s.updateMetadataAfterDownload(destDir, tt.result, tt.listing); (err != nil) != (tt.expected == nil) {
 				t.Fatalf("err = %v, want an error only when there's no chart", err)
 			}
 
@@ -168,7 +171,7 @@ cmm_download_url = https://old.example/gone
 
 			for k, v := range tt.expected {
 				if actual := iniValue(section, k); actual != v {
-					t.Errorf("expected %s=%q, got %q", k, v, actual)
+					t.Errorf("%s = %q, want %q", k, actual, v)
 				}
 			}
 		})
@@ -179,9 +182,9 @@ cmm_download_url = https://old.example/gone
 			t.Skip("permissions aren't enforced here")
 		}
 
+		// Each case makes the song.ini unreadable, or else the folder unwritable.
 		tests := []struct {
-			name string
-			// lock makes the song.ini unreadable, or the folder unwritable.
+			name       string
 			unreadable bool
 		}{
 			{name: "unreadable", unreadable: true},
@@ -208,7 +211,7 @@ cmm_download_url = https://old.example/gone
 
 				t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
 
-				if err := s.updateMetadataAfterDownload(dir, model.SearchResult{Artist: "Artist"}); err == nil {
+				if err := s.updateMetadataAfterDownload(dir, model.SearchResult{Artist: "Artist"}, model.Listing{}); err == nil {
 					t.Fatal("updateMetadataAfterDownload succeeded, want the download to fail")
 				}
 			})
@@ -221,7 +224,7 @@ func TestDownloadSongs(t *testing.T) {
 
 	for range 5 {
 		// An unknown library fails fast, which is all the pool mechanics need.
-		s.DownloadSongs("missing-library", []model.SearchResult{{Artist: "A", Title: "T", Source: model.SourceChorus}})
+		s.DownloadSongs("missing-library", []model.SearchResult{{Artist: "A", Title: "T", Listings: []model.Listing{{Source: model.SourceChorus}}}})
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -257,34 +260,90 @@ func TestDownloadSongs(t *testing.T) {
 }
 
 // A job's size is every byte its download read, summed across reads.
-func TestFetchSong(t *testing.T) {
+func TestDownloadSong(t *testing.T) {
 	tests := []struct {
-		name string
-		body []byte
+		name     string
+		body     []byte
+		fallback bool
 	}{
 		{name: "one read", body: []byte("this is not a zip file but it is long enough to pass the check")},
 		{name: "many reads", body: bytes.Repeat([]byte("song bytes "), 10_000)},
+		// A fallback stands in for the user's pick, so a game package it can't check is refused.
+		{name: "fallback game package", body: []byte("not a Clone Hero chart, just package bytes"), fallback: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/gone" {
+					http.NotFound(w, r)
+
+					return
+				}
+
 				_, _ = w.Write(tt.body)
 			}))
 			defer server.Close()
 
+			listings := []model.Listing{{DownloadURL: server.URL, Source: model.SourceRhythmVerse}}
+			if tt.fallback {
+				listings = append([]model.Listing{{DownloadURL: server.URL + "/gone", Source: model.SourceRhythmVerse}}, listings...)
+			}
+
 			s := &Service{hostClient: server.Client(), httpClient: server.Client()}
 			job := &model.DownloadJob{
-				Result: model.SearchResult{DownloadURL: server.URL, Title: "archive.bin"},
+				Result: model.SearchResult{Listings: listings, Title: "archive.bin"},
 				Source: model.SourceRhythmVerse,
 			}
 
-			if err := s.fetchSong(context.Background(), job, filepath.Join(t.TempDir(), "song")); err != nil {
-				t.Fatalf("fetchSong: %v", err)
+			_, err := s.downloadSong(context.Background(), job, filepath.Join(t.TempDir(), "song"))
+			if (err != nil) != tt.fallback {
+				t.Fatalf("downloadSong error = %v, want an error only for the fallback package", err)
 			}
 
-			if job.Size != int64(len(tt.body)) {
+			if !tt.fallback && job.Size != int64(len(tt.body)) {
 				t.Errorf("job size = %d, want %d", job.Size, len(tt.body))
+			}
+		})
+	}
+}
+
+func TestDownloadListings(t *testing.T) {
+	drive := "https://drive.google.com/file/d/abc"
+	tests := []struct {
+		name     string
+		listings []model.Listing
+		want     []string
+	}{
+		{
+			name: "links an earlier listing tries are left out",
+			listings: []model.Listing{
+				{SourceID: "chorus", Source: model.SourceChorus, DownloadURL: "https://mirror/abc", HostURL: drive},
+				{SourceID: "same-drive", Source: model.SourceRhythmVerse, DownloadURL: drive},
+				{SourceID: "other", Source: model.SourceRhythmVerse, DownloadURL: "https://mega.nz/file/x"},
+				{SourceID: "same-mega", Source: model.SourceRhythmVerse, DownloadURL: "https://mega.nz/file/x"},
+			},
+			want: []string{"chorus", "other"},
+		},
+		{
+			name: "a host link the mirror won't try is kept",
+			listings: []model.Listing{
+				{SourceID: "chorus", Source: model.SourceChorus, DownloadURL: "https://mirror/abc", HostURL: "http://drive.example/x"},
+				{SourceID: "same-link", Source: model.SourceRhythmVerse, DownloadURL: "http://drive.example/x"},
+			},
+			want: []string{"chorus", "same-link"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, listing := range downloadListings(tt.listings) {
+				got = append(got, listing.SourceID)
+			}
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("downloadListings = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -299,7 +358,7 @@ func TestPruneFinishedDownloads(t *testing.T) {
 	pruned := pruneFinishedDownloads(jobs)
 
 	if len(pruned) != maxFinishedDownloads+1 || pruned[0].ID != "pending" || pruned[1].ID != "5" {
-		t.Fatalf("pruned to %d jobs starting %s,%s; want the pending job plus the newest %d finished", len(pruned), pruned[0].ID, pruned[1].ID, maxFinishedDownloads)
+		t.Fatalf("pruned to %d jobs starting %s,%s, want the pending job plus the newest %d finished", len(pruned), pruned[0].ID, pruned[1].ID, maxFinishedDownloads)
 	}
 }
 
@@ -312,7 +371,7 @@ func TestRetryDownloads(t *testing.T) {
 	changes := 0
 	s.OnDownloadsChanged(func() { changes++ })
 
-	s.DownloadSongs(lib.ID, []model.SearchResult{{Artist: "A", Title: "T", Source: model.SourceChorus}})
+	s.DownloadSongs(lib.ID, []model.SearchResult{{Artist: "A", Title: "T", Listings: []model.Listing{{Source: model.SourceChorus}}}})
 
 	s.downloadMu.Lock()
 	job := s.downloadJobs[0]
